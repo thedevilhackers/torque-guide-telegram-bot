@@ -143,6 +143,98 @@ Join: 🌐 unityperformance.co/mechanics
 
 ---
 
+## 9. Hiring, all posts: "Join the Unity team."
+
+Images: `posts/09-hiring-post-1080x1350.png` (feed) and `posts/09-hiring-story-1080x1920.png` (Stories and WhatsApp Status).
+
+The post lists 12 jobs. If you aren't hiring for one of them, remove it from the caption and ask for the image to be made again without it. The post doesn't mention salary. If you want to add a salary range, add it to the caption.
+
+### Instagram
+
+We're hiring! Join the Unity team. 🔧🏁
+
+Vacancies for all posts at our Ranchi workshop:
+🔹 ECU tuning technician
+🔹 Car mechanic (petrol & diesel)
+🔹 Auto electrician & diagnostics
+🔹 Detailing & ceramic coating
+🔹 Car washer
+🔹 Service advisor
+🔹 Front desk / receptionist
+🔹 Sales & marketing
+🔹 Social media & video editor
+🔹 Accounts & office assistant
+🔹 Helper / trainee
+🔹 Driver (pick-up & drop)
+
+Freshers and experienced, both can apply.
+
+📲 WhatsApp your name, the post and your experience: +91 87096 47229
+📍 L-12, Argora Housing Colony, Ranchi
+
+Know someone who'd be right for this? Tag them or share this post. 👇
+
+#hiring #jobs #ranchijobs #jobsinranchi #jharkhandjobs #mechanicjobs #automobilejobs #carmechanic #freshersjobs #nowhiring #ranchi #jharkhand #unityperformance
+
+### Facebook
+
+We're hiring at Unity Performance, Ranchi! 🔧
+
+We tune, detail and service modern turbo cars, and we're growing the team. Vacancies for all posts:
+
+• ECU tuning technician
+• Car mechanic (petrol & diesel)
+• Auto electrician & diagnostics
+• Detailing & ceramic coating
+• Car washer
+• Service advisor
+• Front desk / receptionist
+• Sales & marketing
+• Social media & video editor
+• Accounts & office assistant
+• Helper / trainee
+• Driver (pick-up & drop)
+
+Freshers and experienced, both can apply.
+
+How to apply: WhatsApp your name, the post you want and your experience to +91 87096 47229, or tap here:
+https://wa.me/918709647229?text=Hi%20Unity%20Performance%2C%20mujhe%20job%20ke%20liye%20apply%20karna%20hai.%20Post%3A%20
+
+📍 Workshop: L-12, Argora Housing Colony, Ranchi, Jharkhand 834002
+🕘 Mon–Sat, 9 am – 6 pm
+
+Please share with friends and family in Ranchi looking for work. 🙏
+
+#hiring #ranchijobs #jobsinranchi #jharkhandjobs #automobilejobs #unityperformance
+
+### WhatsApp (Status, groups and broadcast lists)
+
+Post the story image as your Status with this caption:
+
+```
+We're hiring! 🔧 All posts: mechanic, electrician, detailing, washer, service advisor, front desk, sales, social media, accounts, helper and driver. WhatsApp your name + post + experience 👉 wa.me/918709647229
+```
+
+Send this with the feed image to groups and broadcast lists:
+
+```
+🔧 *Unity Performance, Ranchi is hiring: all posts*
+
+ECU tuning technician · Car mechanic (petrol & diesel) · Auto electrician & diagnostics · Detailing & ceramic coating · Car washer · Service advisor · Front desk / receptionist · Sales & marketing · Social media & video editor · Accounts & office assistant · Helper / trainee · Driver (pick-up & drop)
+
+Freshers and experienced, both can apply.
+
+📲 Apply: send your *name, post and experience* on WhatsApp
+https://wa.me/918709647229?text=Hi%20Unity%20Performance%2C%20mujhe%20job%20ke%20liye%20apply%20karna%20hai.%20Post%3A%20
+📍 L-12, Argora Housing Colony, Ranchi
+
+Please forward to anyone looking for a job. 🙏
+```
+
+When applicants message you, reply with the `/job` quick reply from `outputs/auto-replies/AUTO-REPLIES.md`.
+
+---
+
 ## Video: "Book your Stage 1" (Reel)
 
 More power. Same car. ⚡ Stage 1 ECU remaps in Ranchi, done properly.

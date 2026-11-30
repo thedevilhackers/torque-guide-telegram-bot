@@ -173,6 +173,18 @@ Tune ke baad pehle 10 minute gaadi aaram se chalayein jab tak oil garam na ho, a
 Koi bhi sawaal ho to isi number par message kijiye.
 ```
 
+**`/job`**: reply to someone applying for a job.
+```
+Apply karne ke liye shukriya! 🙏 Ye details bhejiye:
+1️⃣ Poora naam
+2️⃣ Kis post ke liye apply kar rahe hain
+3️⃣ Kitna experience hai (fresher ho to "fresher" likhiye)
+4️⃣ Aap Ranchi mein kahan rehte hain
+Agar CV ya pichhle kaam ki photo hai to wo bhi bhej dijiye. Hum jaldi call karenge.
+```
+
+The greeting message asks every new contact for car details. People who message about a job will get it too, so send `/job` straight after.
+
 ---
 
 ## 4. Instagram and Facebook automatic replies
