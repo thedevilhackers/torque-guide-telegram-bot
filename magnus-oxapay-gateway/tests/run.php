@@ -1668,6 +1668,159 @@ test('backups: one admin chat that cannot receive files does not stop the others
     same('', \Gateway\Telegram::chatProblemHint('Too Many Requests: retry after 5'), 'no hint for other errors');
 });
 
+// ------------------------------------------------------------ call records (CDR)
+
+test('countries: dialled numbers to country and flag', function () {
+    $c = static function (string $number): string {
+        $country = \Gateway\Countries::lookup($number);
+        return $country === null ? '-' : $country['flag'] . ' ' . $country['name'];
+    };
+    same('🇬🇧 United Kingdom', $c('447700900123'));
+    same('🇬🇧 United Kingdom', $c('+44 7700 900123'), 'plus and spaces');
+    same('🇬🇧 United Kingdom', $c('00447700900123'), '00 prefix');
+    same('🇺🇸 USA', $c('12125550123'));
+    same('🇨🇦 Canada', $c('14165550123'), 'Canadian area code');
+    same('🇯🇲 Jamaica', $c('18765550123'), 'Caribbean +1');
+    same('🇰🇿 Kazakhstan', $c('77011234567'));
+    same('🇷🇺 Russia', $c('79161234567'));
+    same('🇳🇬 Nigeria', $c('2348012345678'));
+    same('🇮🇳 India', $c('919876543210'));
+    same('🇦🇪 United Arab Emirates', $c('971501234567'));
+    same('🛰 Satellite phone', $c('881631234567'), 'satellite');
+    same('-', $c('07700900123'), 'national number');
+    same('-', $c(''), 'empty');
+    same("Busy · cause 17: busy", \Gateway\CallLog::failure(2, 17));
+    same('Congestion (route failed) · cause 34: no circuit available', \Gateway\CallLog::failure(5, 34));
+    same('No answer', \Gateway\CallLog::failure(3, 16), 'normal hang-up not repeated');
+});
+
+/**
+ * A MagnusBilling-like database with answered and failed calls, destinations and trunks.
+ *
+ * @return array{0:\Gateway\App, 1:FakeServices, 2:\PDO}
+ */
+function cdrApp(array $telegram = [], bool $full = true): array
+{
+    $file = tempnam(sys_get_temp_dir(), 'cdr');
+    [$app, $fake] = makeApp(['panel' => ['magnus_db_dsn' => 'sqlite:' . $file], 'telegram' => $telegram]);
+    $pdo = new \PDO('sqlite:' . $file, null, null, [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION, \PDO::ATTR_DEFAULT_FETCH_MODE => \PDO::FETCH_ASSOC]);
+    $pdo->exec('CREATE TABLE pkg_user (id INTEGER PRIMARY KEY, username TEXT)');
+    $pdo->exec("INSERT INTO pkg_user VALUES (7, 'alice'), (8, '100234')");
+    if ($full) {
+        $pdo->exec('CREATE TABLE pkg_cdr (id INTEGER PRIMARY KEY AUTOINCREMENT, id_user INTEGER, id_prefix INTEGER, id_trunk INTEGER, src TEXT,
+            starttime TEXT, sessiontime INTEGER, calledstation TEXT, sessionbill REAL, terminatecauseid INTEGER DEFAULT 1)');
+        $pdo->exec('CREATE TABLE pkg_cdr_failed (id INTEGER PRIMARY KEY AUTOINCREMENT, id_user INTEGER, id_prefix INTEGER, id_trunk INTEGER, src TEXT,
+            starttime TEXT, calledstation TEXT, terminatecauseid INTEGER, hangupcause INTEGER)');
+        $pdo->exec('CREATE TABLE pkg_prefix (id INTEGER PRIMARY KEY, prefix TEXT, destination TEXT)');
+        $pdo->exec("INSERT INTO pkg_prefix VALUES (1, '447', 'United Kingdom Mobile'), (2, '234', 'Nigeria'), (3, '1', 'US Fixed')");
+        $pdo->exec('CREATE TABLE pkg_trunk (id INTEGER PRIMARY KEY, trunkcode TEXT)');
+        $pdo->exec("INSERT INTO pkg_trunk VALUES (1, 'carrierA'), (2, 'carrierB')");
+    } else {
+        // Oldest layout: no destinations, trunks, SIP account or hangup cause.
+        $pdo->exec('CREATE TABLE pkg_cdr (id INTEGER PRIMARY KEY AUTOINCREMENT, id_user INTEGER, starttime TEXT, sessiontime INTEGER, calledstation TEXT, sessionbill REAL)');
+        $pdo->exec('CREATE TABLE pkg_cdr_failed (id INTEGER PRIMARY KEY AUTOINCREMENT, id_user INTEGER, starttime TEXT, calledstation TEXT, terminatecauseid INTEGER)');
+    }
+
+    return [$app, $fake, $pdo];
+}
+
+function addCdr(\PDO $pdo, array $row): void
+{
+    $row += ['starttime' => date('Y-m-d H:i:s', time() - 300)];
+    $pdo->prepare('INSERT INTO pkg_cdr (' . implode(',', array_keys($row)) . ') VALUES (' . implode(',', array_fill(0, count($row), '?')) . ')')
+        ->execute(array_values($row));
+}
+
+function addFailed(\PDO $pdo, array $row): void
+{
+    $row += ['starttime' => date('Y-m-d H:i:s', time() - 300)];
+    $pdo->prepare('INSERT INTO pkg_cdr_failed (' . implode(',', array_keys($row)) . ') VALUES (' . implode(',', array_fill(0, count($row), '?')) . ')')
+        ->execute(array_values($row));
+}
+
+test('call records: admins see recent calls with who, country, length and cost, page by page', function () {
+    [$app, $fake, $pdo] = cdrApp();
+    addCdr($pdo, ['id_user' => 7, 'id_prefix' => 1, 'id_trunk' => 1, 'src' => 'alice-office', 'calledstation' => '447700900123',
+        'sessiontime' => 192, 'sessionbill' => 0.21, 'starttime' => date('Y-m-d H:i:s', strtotime('-1 day'))]);
+    addCdr($pdo, ['id_user' => 8, 'id_prefix' => 2, 'src' => '100234', 'calledstation' => '2348012345678', 'sessiontime' => 65, 'sessionbill' => 0.5]);
+    for ($i = 0; $i < 10; $i++) {
+        addCdr($pdo, ['id_user' => 7, 'id_prefix' => 3, 'src' => 'alice', 'calledstation' => '1212555010' . $i, 'sessiontime' => 60, 'sessionbill' => 0.01]);
+    }
+    addFailed($pdo, ['id_user' => 8, 'id_prefix' => 2, 'id_trunk' => 2, 'calledstation' => '2348012345679', 'terminatecauseid' => 5, 'hangupcause' => 34]);
+
+    $reply = tgSay($app, $fake, 999, '/calls');
+    $text = $reply['text'];
+    check(strpos($text, '📞 <b>Recent calls</b>') === 0, 'title');
+    check(strpos($text, 'Today: 11 answered · 11m · 0.60 spent · 1 failed (92% answered)') !== false, 'today line: ' . $text);
+    check(strpos($text, '<b>alice</b> → 🇺🇸 USA · US Fixed') !== false, 'who and where');
+    check(strpos($text, '<code>12125550109</code> · 1:00 · 0.0100') !== false, 'number, length, cost');
+    check(strpos($text, '12125550109') < strpos($text, '12125550100'), 'newest first');
+    check(strpos($text, '12125550100') !== false && strpos($text, '2348012345678') === false, 'one page (10 calls)');
+
+    $older = tgTap($app, $fake, 999, findButton($reply, 'Older'));
+    check(strpos($older['text'], 'Older calls') !== false, 'older page');
+    check(strpos($older['text'], '<b>alice</b> (alice-office) → 🇬🇧 United Kingdom Mobile') !== false, 'SIP account and destination name');
+    check(strpos($older['text'], '<code>447700900123</code> · 3:12 · 0.2100') !== false, 'older call');
+    check(preg_match('/^\d{1,2} \w{3} \d\d:\d\d · <b>alice<\/b> \(alice-office\)/m', $older['text']) === 1, 'date shown for older days');
+    check(strpos($older['text'], '<b>100234</b> → 🇳🇬 Nigeria') !== false, 'rest of the calls');
+    check(strpos($older['text'], '12125550100') === false, 'no repeats');
+    check(strpos(json_encode($older['reply_markup']), 'Older') === false, 'last page');
+
+    // One customer, and accounts that do not exist.
+    $mine = tgSay($app, $fake, 999, '/calls 100234');
+    check(strpos($mine['text'], '<code>100234</code>') !== false && strpos($mine['text'], 'Today: 1 answered') !== false, 'one customer');
+    check(strpos($mine['text'], '🇳🇬 Nigeria') !== false && strpos($mine['text'], 'alice') === false, 'only their calls');
+    check(strpos(tgSay($app, $fake, 999, '/calls nobody')['text'], 'No account found') !== false, 'unknown account');
+});
+
+test('call records: failed calls show why, the trunk, and calls by country today', function () {
+    [$app, $fake, $pdo] = cdrApp();
+    addCdr($pdo, ['id_user' => 7, 'id_prefix' => 1, 'calledstation' => '447700900123', 'sessiontime' => 300, 'sessionbill' => 0.4]);
+    addCdr($pdo, ['id_user' => 7, 'id_prefix' => 1, 'calledstation' => '447700900124', 'sessiontime' => 600, 'sessionbill' => 0.8]);
+    addFailed($pdo, ['id_user' => 8, 'id_prefix' => 2, 'id_trunk' => 2, 'src' => '100234', 'calledstation' => '2348012345679', 'terminatecauseid' => 5, 'hangupcause' => 34]);
+    addFailed($pdo, ['id_user' => 7, 'id_prefix' => 1, 'id_trunk' => 1, 'calledstation' => '447700900125', 'terminatecauseid' => 2, 'hangupcause' => 17]);
+    addFailed($pdo, ['id_user' => 7, 'calledstation' => '0123', 'terminatecauseid' => 3]);
+
+    $panel = tgSay($app, $fake, 999, '/admin');
+    $reply = tgTap($app, $fake, 999, findButton($panel, 'Failed calls'));
+    $text = $reply['text'];
+    check(strpos($text, '❌ <b>Failed calls</b>') === 0, 'title');
+    check(strpos($text, 'Today: 2 answered · 15m · 1.20 spent · 3 failed (40% answered)') !== false, 'today: ' . $text);
+    check(strpos($text, '<b>100234</b> → 🇳🇬 Nigeria') !== false, 'who and where');
+    check(strpos($text, '<code>2348012345679</code> · Congestion (route failed) · cause 34: no circuit available · trunk carrierB') !== false, 'why and trunk');
+    check(strpos($text, 'Busy · cause 17: busy · trunk carrierA') !== false, 'busy');
+    check(strpos($text, '<b>alice</b> → unknown country') !== false && strpos($text, 'No answer') !== false, 'unknown number');
+
+    $countries = tgTap($app, $fake, 999, findButton($reply, 'By country'));
+    $lines = explode("\n", $countries['text']);
+    same('🌍 <b>Calls by country today</b>', $lines[0]);
+    same('🇬🇧 <b>United Kingdom</b>: 2 answered · 15m · 1.20 · 1 failed (67% answered)', $lines[1], 'busiest first');
+    same('🇳🇬 <b>Nigeria</b>: 0 answered · 1 failed (0% answered)', $lines[2]);
+    same('❔ <b>Other</b>: 0 answered · 1 failed (0% answered)', $lines[3]);
+
+    $answered = tgTap($app, $fake, 999, findButton($reply, 'Answered calls'));
+    check(strpos($answered['text'], '📞 <b>Recent calls</b>') === 0, 'switch to answered calls');
+});
+
+test('call records: view-only admins can look, customers cannot; old databases and no database', function () {
+    [$app, $fake, $pdo] = cdrApp(['viewer_chat_ids' => [777]], false);
+    addCdr($pdo, ['id_user' => 7, 'calledstation' => '447700900123', 'sessiontime' => 30, 'sessionbill' => 0.05]);
+    addFailed($pdo, ['id_user' => 7, 'calledstation' => '447700900124', 'terminatecauseid' => 2]);
+
+    $viewer = tgSay($app, $fake, 777, '/calls');
+    check(strpos($viewer['text'], '<b>alice</b> → 🇬🇧 United Kingdom') !== false, 'viewer sees calls, oldest database layout');
+    check(strpos(tgTap($app, $fake, 777, 'adm:cdrf')['text'], 'Busy') !== false, 'viewer sees failed calls');
+    check(strpos(tgSay($app, $fake, 4242, '/calls', 'customer')['text'], 'Unknown command') !== false, 'customers cannot');
+    $before = count($fake->telegram);
+    tgTap($app, $fake, 4242, 'adm:cdr');
+    same([], array_filter(array_slice($fake->telegram, $before), static function (array $call): bool {
+        return strpos((string) ($call['params']['text'] ?? ''), 'calls') !== false;
+    }), 'customer buttons ignored');
+
+    [$app, $fake] = makeApp(['panel' => ['magnus_db_dsn' => 'sqlite:/nonexistent-dir/magnus.db']]);
+    check(strpos(tgSay($app, $fake, 999, '/failed')['text'], 'cannot read the MagnusBilling database') !== false, 'no database explained');
+});
+
 // ------------------------------------------------------------ referrals
 
 /** Creates and pays a web order; returns the credited order. */

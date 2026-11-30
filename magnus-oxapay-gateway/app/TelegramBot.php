@@ -217,6 +217,7 @@ final class TelegramBot
         if (!$admin && $this->app->isViewerChat($chatId)) {
             $arg = (string) ($args[0] ?? '');
             $viewerCommands = ['/admin' => 'panel', '/recent' => 'recent', '/stats' => 'stats', '/live' => 'live',
+                '/calls' => 'cdr:0:' . $arg, '/failed' => 'cdrf:0:' . $arg,
                 '/account' => 'account:' . $arg, '/balance' => 'account:' . $arg, '/order' => 'order:' . $arg, '/find' => 'findu:' . $arg];
             if (isset($viewerCommands[$command])) {
                 $this->onAdminButton($chatId, $viewerCommands[$command]);
@@ -232,6 +233,10 @@ final class TelegramBot
             switch ($command) {
                 case '/live':
                     $this->sendLiveCalls($chatId);
+                    return;
+                case '/calls':
+                case '/failed':
+                    $this->sendCallRecords($chatId, $command === '/failed', '0:' . (string) ($args[0] ?? ''));
                     return;
                 case '/report':
                     $this->dailyReport();
@@ -1102,6 +1107,7 @@ final class TelegramBot
                 [['text' => '📋 Recent orders', 'callback_data' => 'adm:recent'], ['text' => '📊 Stats', 'callback_data' => 'adm:stats']],
                 [['text' => '👤 Account', 'callback_data' => 'adm:account'], ['text' => '🔍 Find orders', 'callback_data' => 'adm:find']],
                 [['text' => '📞 Live calls', 'callback_data' => 'adm:live'], ['text' => '👥 Customers', 'callback_data' => 'adm:cust']],
+                [['text' => '📜 Recent calls', 'callback_data' => 'adm:cdr'], ['text' => '❌ Failed calls', 'callback_data' => 'adm:cdrf']],
             ]]]);
             return;
         }
@@ -1116,6 +1122,7 @@ final class TelegramBot
                 [['text' => '✅ Mark an order paid', 'callback_data' => 'adm:markpaid']],
                 [['text' => '👥 Customers', 'callback_data' => 'adm:cust'], ['text' => '📣 Send message', 'callback_data' => 'adm:notify']],
                 [['text' => '📞 Live calls', 'callback_data' => 'adm:live'], ['text' => '🎟 Promo codes', 'callback_data' => 'adm:promos']],
+                [['text' => '📜 Recent calls', 'callback_data' => 'adm:cdr'], ['text' => '❌ Failed calls', 'callback_data' => 'adm:cdrf']],
                 [['text' => '🏦 Bank transfers', 'callback_data' => 'adm:banks'], ['text' => '📊 Report now', 'callback_data' => 'adm:reportnow']],
                 [['text' => '⚙️ Settings', 'callback_data' => 'adm:settings']],
             ]]]

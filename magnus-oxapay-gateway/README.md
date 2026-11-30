@@ -44,6 +44,7 @@ Features:
   - new SIP password
   - change plan
   - live calls
+  - recent and failed calls: who called, which country, and why calls failed
   - promo code management
   - view-only admins
 - **Settings in one file**: name, colours, currency, min/max, preset amounts, credit rate, bonus tiers, invoice lifetime, who pays the fee, and more.
@@ -270,6 +271,8 @@ Payment alerts carry buttons too:
 | Button | What it does |
 | --- | --- |
 | 📞 Live calls | Calls in progress: SIP account, number dialled, duration, status. Has a **Refresh** button. |
+| 📜 Recent calls | The latest answered calls (`pkg_cdr`), 10 at a time with **⬅️ Older**. Each call shows the time, the customer (and their SIP account if it differs), the country with its flag and the plan's destination name, the number, the length and the cost. The top line has today's totals and the share of calls answered. `/calls username` shows one customer. |
+| ❌ Failed calls | The latest failed calls (`pkg_cdr_failed`): who, which country, the number, why it failed (busy, no answer, congestion, unavailable, plus the hangup cause such as "34: no circuit available") and the trunk it went through. `/failed username` shows one customer. **🌍 By country today** lists each country's answered calls, minutes, cost, failed calls and answer rate. |
 | 🎟 Promo codes | Lists codes with how often each was used. **➕ New promo code** asks for code, percent, number of uses and days valid. Share a code as `https://…/pay/?promo=CODE`. |
 | 🏦 Bank transfers | Transfers waiting for approval, with **Approve** and **Reject**. Turn bank transfer on in ⚙️ Settings → 🏦 Bank details. |
 | 📊 Report now | Sends the daily report immediately |
@@ -289,7 +292,7 @@ Payment alerts carry buttons too:
 - 📞 **My calls**: under 👤 My account, the latest calls with duration and cost.
 - 🪫 **Low-balance alert**: linked customers get a message with a **Top up now** button when their balance drops below the threshold. It is sent once per drop.
 
-**View-only admins:** to let someone see orders, accounts, stats and live calls without changing anything, run:
+**View-only admins:** to let someone see orders, accounts, stats, live calls and call records without changing anything, run:
 
 ```bash
 bash install.sh --telegram-viewers 123456789 --yes

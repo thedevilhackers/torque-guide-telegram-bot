@@ -15,7 +15,7 @@ trait BotExtras
 {
     /** Admin buttons that view-only admins may use. */
     private static $viewerCommands = ['panel', 'recent', 'stats', 'order', 'account', 'find', 'findu', 'sip', 'live',
-        'linked', 'calls', 'cust', 'banks', 'promos', 'settings', 'botprofile', 'fraud', 'ref', 'bundles'];
+        'linked', 'calls', 'cust', 'banks', 'promos', 'settings', 'botprofile', 'fraud', 'ref', 'bundles', 'cdr', 'cdrf', 'cdrc'];
 
     // ------------------------------------------------------------ public hooks
 
@@ -381,6 +381,13 @@ trait BotExtras
                 return true;
             case 'live':
                 $this->sendLiveCalls($chatId);
+                return true;
+            case 'cdr':
+            case 'cdrf':
+                $this->sendCallRecords($chatId, $command === 'cdrf', $arg);
+                return true;
+            case 'cdrc':
+                $this->sendCallCountries($chatId);
                 return true;
             case 'block':
             case 'unblock':
@@ -1083,6 +1090,154 @@ trait BotExtras
                 . ' · ' . sprintf('%d:%02d', intdiv($seconds, 60), $seconds % 60) . ' · ' . self::e((string) ($call['status'] ?? ''));
         }
         $this->say($chatId, implode("\n", $lines), ['reply_markup' => ['inline_keyboard' => [[['text' => '🔄 Refresh', 'callback_data' => 'adm:live']]]]]);
+    }
+
+    // ------------------------------------------------ admin: call records (CDR)
+
+    /**
+     * Answered calls (pkg_cdr) or failed calls (pkg_cdr_failed): who called, which country, the number, and the
+     * length and cost or why it failed. $arg is "<older than id>:<username>" from the buttons; both are optional.
+     */
+    private function sendCallRecords(string $chatId, bool $failed, string $arg): void
+    {
+        [$before, $username] = array_pad(explode(':', $arg, 2), 2, '');
+        $before = max(0, (int) $before);
+        $log = $this->app->callLog();
+        try {
+            $page = $log->recent($failed, $username, $before);
+            $today = $page['found'] && $before === 0 ? $log->today($page['username']) : null;
+        } catch (\Throwable $e) {
+            $this->app->log('warning', 'Call records unavailable', ['error' => $e->getMessage()]);
+            $this->say($chatId, '📞 Call records are unavailable: the bot cannot read the MagnusBilling database. '
+                . 'It needs to run on the MagnusBilling server, like the fraud guard.');
+            return;
+        }
+        if (!$page['found']) {
+            $this->say($chatId, 'No account found with username <code>' . self::e($username) . '</code>.');
+            return;
+        }
+        $username = $page['username'];
+        $lines = [($failed ? '❌ <b>Failed calls</b>' : '📞 <b>Recent calls</b>') . ($username !== '' ? ' · <code>' . self::e($username) . '</code>' : '')];
+        if ($today !== null) {
+            $total = $today['answered'] + $today['failed'];
+            $lines[] = 'Today: ' . $today['answered'] . ' answered · ' . self::totalTime($today['seconds']) . ' · '
+                . self::e(number_format($today['cost'], 2)) . ' spent · ' . $today['failed'] . ' failed'
+                . ($total > 0 ? ' (' . (int) round($today['answered'] * 100 / $total) . '% answered)' : '');
+        } else {
+            $lines[] = 'Older calls';
+        }
+        if ($page['calls'] === []) {
+            $lines[] = '';
+            $lines[] = $before > 0 ? 'No older calls.' : ($failed ? 'No failed calls.' : 'No calls yet.');
+        }
+        foreach ($page['calls'] as $call) {
+            $lines[] = '';
+            $lines[] = self::e(self::callTime($call['time'])) . ' · <b>' . self::e($call['username']) . '</b>'
+                . ($call['sip'] !== '' && $call['sip'] !== $call['username'] ? ' (' . self::e($call['sip']) . ')' : '')
+                . ' → ' . self::e(self::callPlace($call));
+            $lines[] = '<code>' . self::e($call['number']) . '</code> · ' . ($failed
+                ? self::e($call['status']) . ($call['trunk'] !== '' ? ' · trunk ' . self::e($call['trunk']) : '')
+                : self::callLength($call['seconds']) . ' · ' . self::e(number_format($call['cost'], 4)));
+        }
+
+        $kind = $failed ? 'cdrf' : 'cdr';
+        $rows = [];
+        $row = [];
+        if ($page['more'] && $page['calls'] !== []) {
+            $row[] = ['text' => '⬅️ Older', 'callback_data' => 'adm:' . $kind . ':' . end($page['calls'])['id'] . ':' . $username];
+        }
+        $row[] = ['text' => '🔄 Refresh', 'callback_data' => 'adm:' . $kind . ':0:' . $username];
+        $rows[] = $row;
+        $row = [$failed
+            ? ['text' => '📞 Answered calls', 'callback_data' => 'adm:cdr:0:' . $username]
+            : ['text' => '❌ Failed calls', 'callback_data' => 'adm:cdrf:0:' . $username]];
+        if ($username === '') {
+            $row[] = ['text' => '🌍 By country today', 'callback_data' => 'adm:cdrc'];
+        }
+        $rows[] = $row;
+        // Telegram allows 64 bytes of button data: leave out buttons for very long usernames.
+        $rows = array_map(static function (array $buttons): array {
+            return array_values(array_filter($buttons, static function (array $button): bool {
+                return strlen($button['callback_data']) <= 64;
+            }));
+        }, $rows);
+        $this->say($chatId, implode("\n", $lines), ['reply_markup' => ['inline_keyboard' => array_values(array_filter($rows))]]);
+    }
+
+    /** Today's calls by country: answered, minutes, cost and failed. */
+    private function sendCallCountries(string $chatId): void
+    {
+        try {
+            $summary = $this->app->callLog()->countriesToday();
+        } catch (\Throwable $e) {
+            $this->app->log('warning', 'Call records unavailable', ['error' => $e->getMessage()]);
+            $this->say($chatId, '📞 Call records are unavailable: the bot cannot read the MagnusBilling database.');
+            return;
+        }
+        $lines = ['🌍 <b>Calls by country today</b>'];
+        if ($summary['countries'] === []) {
+            $lines[] = 'No calls today yet.';
+        }
+        foreach (array_slice($summary['countries'], 0, 25) as $country) {
+            $total = $country['answered'] + $country['failed'];
+            $lines[] = $country['flag'] . ' <b>' . self::e($country['name']) . '</b>: ' . $country['answered'] . ' answered'
+                . ($country['answered'] > 0 ? ' · ' . self::totalTime($country['seconds']) . ' · ' . self::e(number_format($country['cost'], 2)) : '')
+                . ($country['failed'] > 0 ? ' · ' . $country['failed'] . ' failed (' . (int) round($country['answered'] * 100 / $total) . '% answered)' : '');
+        }
+        if (count($summary['countries']) > 25) {
+            $lines[] = '… and ' . (count($summary['countries']) - 25) . ' more';
+        }
+        if ($summary['capped']) {
+            $lines[] = '<i>Counted from the first ' . number_format(CallLog::SUMMARY_MAX) . ' calls of the day.</i>';
+        }
+        $this->say($chatId, implode("\n", $lines), ['reply_markup' => ['inline_keyboard' => [[
+            ['text' => '🔄 Refresh', 'callback_data' => 'adm:cdrc'],
+            ['text' => '📞 Recent calls', 'callback_data' => 'adm:cdr'],
+            ['text' => '❌ Failed', 'callback_data' => 'adm:cdrf'],
+        ]]]]);
+    }
+
+    /** "🇬🇧 United Kingdom", with the rate plan's destination name when it adds something ("UK Mobile"). */
+    private static function callPlace(array $call): string
+    {
+        $destination = (string) $call['destination'];
+        $country = $call['country'];
+        if ($country === null) {
+            return $destination !== '' ? $destination : 'unknown country';
+        }
+        $place = $country['name'];
+        if ($destination !== '' && strcasecmp($destination, $place) !== 0) {
+            $place = stripos($destination, $place) !== false ? $destination : $place . ' · ' . $destination;
+        }
+
+        return $country['flag'] . ' ' . $place;
+    }
+
+    /** "14:02" for today, "29 Nov 14:02" before. */
+    private static function callTime(string $time): string
+    {
+        $ts = strtotime($time);
+        if ($ts === false) {
+            return $time;
+        }
+
+        return date('Y-m-d', $ts) === date('Y-m-d') ? date('H:i', $ts) : date('j M H:i', $ts);
+    }
+
+    /** "3:12", or "1:02:03" for an hour or more. */
+    private static function callLength(int $seconds): string
+    {
+        return $seconds >= 3600
+            ? sprintf('%d:%02d:%02d', intdiv($seconds, 3600), intdiv($seconds % 3600, 60), $seconds % 60)
+            : sprintf('%d:%02d', intdiv($seconds, 60), $seconds % 60);
+    }
+
+    /** "4h 12m" or "37m". */
+    private static function totalTime(int $seconds): string
+    {
+        $minutes = (int) round($seconds / 60);
+
+        return $minutes >= 60 ? intdiv($minutes, 60) . 'h ' . ($minutes % 60) . 'm' : $minutes . 'm';
     }
 
     // ------------------------------------------------------- admin: promos

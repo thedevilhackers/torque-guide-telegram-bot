@@ -45,6 +45,8 @@ final class BotProfile
         'order' => ['Order details: /order id', true],
         'sip' => ['SIP accounts: /sip name or username', true],
         'live' => ['Calls in progress', true],
+        'calls' => ['Recent calls: who, which country (/calls username)', true],
+        'failed' => ['Failed calls and why (/failed username)', true],
         'addcredit' => ['Add credit: /addcredit username amount', false],
         'removecredit' => ['Remove credit: /removecredit username amount', false],
         'callerid' => ['Change caller ID: /callerid sip number', false],

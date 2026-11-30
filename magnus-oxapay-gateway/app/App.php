@@ -295,6 +295,11 @@ final class App
         return new FraudGuard($this);
     }
 
+    public function callLog(): CallLog
+    {
+        return new CallLog($this);
+    }
+
     /**
      * Public URL of the public/ folder without a trailing slash.
      */
