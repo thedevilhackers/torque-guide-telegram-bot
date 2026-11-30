@@ -177,7 +177,7 @@ Koi bhi sawaal ho to isi number par message kijiye.
 ```
 Apply karne ke liye shukriya! 🙏 Ye details bhejiye:
 1️⃣ Poora naam
-2️⃣ Kis post ke liye apply kar rahe hain
+2️⃣ Kis post ke liye apply kar rahe hain (Telecaller / Technician / Sales manager / Website handler)
 3️⃣ Kitna experience hai (fresher ho to "fresher" likhiye)
 4️⃣ Aap Ranchi mein kahan rehte hain
 Agar CV ya pichhle kaam ki photo hai to wo bhi bhej dijiye. Hum jaldi call karenge.

@@ -143,59 +143,40 @@ Join: 🌐 unityperformance.co/mechanics
 
 ---
 
-## 9. Hiring, all posts: "Join the Unity team."
+## 9. Hiring: "Join the Unity team." (4 posts)
 
 Images: `posts/09-hiring-post-1080x1350.png` (feed) and `posts/09-hiring-story-1080x1920.png` (Stories and WhatsApp Status).
 
-The post lists 12 jobs. If you aren't hiring for one of them, remove it from the caption and ask for the image to be made again without it. The post doesn't mention salary. If you want to add a salary range, add it to the caption.
+The post is for four jobs: telecaller, technician, sales manager and website handler. It doesn't mention salary; if you want to show a salary range, add it to the caption.
 
 ### Instagram
 
 We're hiring! Join the Unity team. 🔧🏁
 
-Vacancies for all posts at our Ranchi workshop:
-🔹 ECU tuning technician
-🔹 Car mechanic (petrol & diesel)
-🔹 Auto electrician & diagnostics
-🔹 Detailing & ceramic coating
-🔹 Car washer
-🔹 Service advisor
-🔹 Front desk / receptionist
-🔹 Sales & marketing
-🔹 Social media & video editor
-🔹 Accounts & office assistant
-🔹 Helper / trainee
-🔹 Driver (pick-up & drop)
+We tune, detail and service modern turbo cars in Ranchi, and we're growing the team. Open posts:
 
-Freshers and experienced, both can apply.
+📞 Telecaller: call and reply to customer enquiries, book workshop visits and follow up.
+🔧 Technician: service, diagnose and fit parts on petrol and diesel cars. Tuning experience is a plus.
+📈 Sales manager: handle enquiries and walk-ins, and close tuning, detailing and franchise deals.
+🌐 Website handler: keep unityperformance.co up to date: products, offers, prices and online orders.
 
 📲 WhatsApp your name, the post and your experience: +91 87096 47229
 📍 L-12, Argora Housing Colony, Ranchi
 
 Know someone who'd be right for this? Tag them or share this post. 👇
 
-#hiring #jobs #ranchijobs #jobsinranchi #jharkhandjobs #mechanicjobs #automobilejobs #carmechanic #freshersjobs #nowhiring #ranchi #jharkhand #unityperformance
+#hiring #jobs #ranchijobs #jobsinranchi #jharkhandjobs #telecaller #technician #salesmanager #websitejobs #automobilejobs #nowhiring #ranchi #unityperformance
 
 ### Facebook
 
 We're hiring at Unity Performance, Ranchi! 🔧
 
-We tune, detail and service modern turbo cars, and we're growing the team. Vacancies for all posts:
+We tune, detail and service modern turbo cars, and we're growing the team. We need:
 
-• ECU tuning technician
-• Car mechanic (petrol & diesel)
-• Auto electrician & diagnostics
-• Detailing & ceramic coating
-• Car washer
-• Service advisor
-• Front desk / receptionist
-• Sales & marketing
-• Social media & video editor
-• Accounts & office assistant
-• Helper / trainee
-• Driver (pick-up & drop)
-
-Freshers and experienced, both can apply.
+📞 Telecaller: call and reply to customer enquiries, book workshop visits and follow up.
+🔧 Technician: service, diagnose and fit parts on petrol and diesel cars. Tuning experience is a plus.
+📈 Sales manager: handle enquiries and walk-ins, and close tuning, detailing and franchise deals.
+🌐 Website handler: keep unityperformance.co up to date: products, offers, prices and online orders.
 
 How to apply: WhatsApp your name, the post you want and your experience to +91 87096 47229, or tap here:
 https://wa.me/918709647229?text=Hi%20Unity%20Performance%2C%20mujhe%20job%20ke%20liye%20apply%20karna%20hai.%20Post%3A%20
@@ -205,24 +186,25 @@ https://wa.me/918709647229?text=Hi%20Unity%20Performance%2C%20mujhe%20job%20ke%2
 
 Please share with friends and family in Ranchi looking for work. 🙏
 
-#hiring #ranchijobs #jobsinranchi #jharkhandjobs #automobilejobs #unityperformance
+#hiring #ranchijobs #jobsinranchi #jharkhandjobs #telecaller #technician #salesmanager #unityperformance
 
 ### WhatsApp (Status, groups and broadcast lists)
 
 Post the story image as your Status with this caption:
 
 ```
-We're hiring! 🔧 All posts: mechanic, electrician, detailing, washer, service advisor, front desk, sales, social media, accounts, helper and driver. WhatsApp your name + post + experience 👉 wa.me/918709647229
+We're hiring! 🔧 Telecaller · Technician · Sales manager · Website handler. WhatsApp your name + post + experience 👉 wa.me/918709647229
 ```
 
 Send this with the feed image to groups and broadcast lists:
 
 ```
-🔧 *Unity Performance, Ranchi is hiring: all posts*
+🔧 *Unity Performance, Ranchi is hiring*
 
-ECU tuning technician · Car mechanic (petrol & diesel) · Auto electrician & diagnostics · Detailing & ceramic coating · Car washer · Service advisor · Front desk / receptionist · Sales & marketing · Social media & video editor · Accounts & office assistant · Helper / trainee · Driver (pick-up & drop)
-
-Freshers and experienced, both can apply.
+📞 *Telecaller*: call and reply to customer enquiries, book workshop visits
+🔧 *Technician*: service, diagnosis and parts fitting on petrol and diesel cars
+📈 *Sales manager*: handle enquiries and walk-ins, close tuning, detailing and franchise deals
+🌐 *Website handler*: keep our website, offers, prices and online orders up to date
 
 📲 Apply: send your *name, post and experience* on WhatsApp
 https://wa.me/918709647229?text=Hi%20Unity%20Performance%2C%20mujhe%20job%20ke%20liye%20apply%20karna%20hai.%20Post%3A%20
