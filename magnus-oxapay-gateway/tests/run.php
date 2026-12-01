@@ -1821,6 +1821,119 @@ test('call records: view-only admins can look, customers cannot; old databases a
     check(strpos(tgSay($app, $fake, 999, '/failed')['text'], 'cannot read the MagnusBilling database') !== false, 'no database explained');
 });
 
+// ------------------------------------------------------------ buy rates import
+
+/** MagnusBilling's provider tables (pkg_prefix, pkg_provider, pkg_trunk, pkg_rate_provider) in SQLite. */
+function buyRatesDb(): \PDO
+{
+    $pdo = new \PDO('sqlite::memory:', null, null, [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION, \PDO::ATTR_DEFAULT_FETCH_MODE => \PDO::FETCH_ASSOC]);
+    $pdo->exec('CREATE TABLE pkg_prefix (id INTEGER PRIMARY KEY AUTOINCREMENT, prefix TEXT NOT NULL UNIQUE, destination TEXT NOT NULL)');
+    $pdo->exec("CREATE TABLE pkg_provider (id INTEGER PRIMARY KEY AUTOINCREMENT, provider_name TEXT NOT NULL UNIQUE, description TEXT, credit REAL DEFAULT 0)");
+    $pdo->exec('CREATE TABLE pkg_trunk (id INTEGER PRIMARY KEY AUTOINCREMENT, id_provider INTEGER, trunkcode TEXT, host TEXT)');
+    $pdo->exec('CREATE TABLE pkg_rate_provider (id INTEGER PRIMARY KEY AUTOINCREMENT, id_provider INTEGER NOT NULL, id_prefix INTEGER NOT NULL,
+        buyrate REAL DEFAULT 0, buyrateinitblock INTEGER NOT NULL DEFAULT 1, buyrateincrement INTEGER NOT NULL DEFAULT 1, minimal_time_buy INTEGER NOT NULL DEFAULT 0)');
+    $pdo->exec('CREATE TABLE pkg_configuration (config_key TEXT, config_value TEXT)');
+    $pdo->exec("INSERT INTO pkg_configuration VALUES ('base_currency', 'USD')");
+    $pdo->exec("INSERT INTO pkg_provider (id, provider_name) VALUES (1, 'Default'), (2, 'VoxBeam')");
+    $pdo->exec("INSERT INTO pkg_trunk (id_provider, trunkcode, host) VALUES (2, 'vb-platinum', 'sip.voxbeam.com'), (1, 'other', 'sip.example.net')");
+    $pdo->exec("INSERT INTO pkg_prefix (id, prefix, destination) VALUES (1, '44', 'United Kingdom'), (2, '93', 'Afghanistan'), (3, '999999', 'Old route')");
+    $pdo->exec('INSERT INTO pkg_rate_provider (id_provider, id_prefix, buyrate, buyrateinitblock, buyrateincrement) VALUES (2, 1, 0.01, 60, 60), (2, 3, 0.5, 1, 1), (1, 1, 0.02, 1, 1)');
+
+    return $pdo;
+}
+
+function rateFile(string $text): string
+{
+    $file = tempnam(sys_get_temp_dir(), 'rates');
+    file_put_contents($file, $text);
+
+    return $file;
+}
+
+test('buy rates: a Voxbeam deck becomes the provider\'s buy rates, names kept, undo from the backup', function () {
+    $file = rateFile("Prefix,ISO,\"Named Route Name\",\"New Rate\",\"Connection Unit\",\"Bill Unit\",\"Existing Rate\",Status,Currency\r\n"
+        . "44,GB,\"United Kingdom Fixed\",0.015000,1,1,0.0150,Unchanged,USD\r\n"
+        . "9376,AF,\"Afghanistan Mobile - MTN\",0.139500,60,60,0.1395,Unchanged,USD\r\n"
+        . "44800,GB,\"United Kingdom Fixed -  Free Phone\",0.000000,60,60,0,Unchanged,USD\r\n"
+        . "93,AF,\"Afghanistan Fixed\",0.227300,60,1,0.2273,Unchanged,USD\r\n");
+    $deck = \Gateway\BuyRates::parse($file);
+    unlink($file);
+    same([], $deck['errors']);
+    same('USD', $deck['currency']);
+    same(['prefix' => '9376', 'destination' => 'Afghanistan Mobile - MTN', 'rate' => 0.1395, 'init' => 60, 'increment' => 60, 'minimum' => 0], $deck['rows']['9376']);
+    same('United Kingdom Fixed - Free Phone', $deck['rows']['44800']['destination'], 'spaces tidied');
+
+    $pdo = buyRatesDb();
+    $rates = new \Gateway\BuyRates($pdo);
+    same(2, $rates->guessProvider('VOXBEAM')['id'], 'provider found from its trunk');
+    same(null, $rates->guessProvider('nothing'));
+    same(2, $rates->findProvider('voxbeam')['id'], 'by name, any case');
+    same('USD', $rates->baseCurrency());
+
+    $plan = $rates->plan(2, $deck['rows']);
+    same([2, 3, 1, 0, 1, 0, 1], [$plan['new_prefixes'], $plan['new_rates'], $plan['changed'], $plan['cheaper'], $plan['dearer'], $plan['unchanged'], $plan['missing']], 'plan');
+
+    $backup = tempnam(sys_get_temp_dir(), 'bk');
+    same(2, $rates->export(2, $backup), 'backup of the current rates');
+    $result = $rates->apply(2, $deck['rows']);
+    same(['prefixes_added' => 2, 'inserted' => 3, 'updated' => 1, 'unchanged' => 0, 'removed' => 0], $result);
+    $row = static function (string $prefix, int $provider = 2) use ($pdo): array {
+        $stmt = $pdo->prepare('SELECT p.destination, r.buyrate, r.buyrateinitblock, r.buyrateincrement FROM pkg_rate_provider r JOIN pkg_prefix p ON p.id = r.id_prefix
+            WHERE r.id_provider = ? AND p.prefix = ?');
+        $stmt->execute([$provider, $prefix]);
+        return $stmt->fetchAll();
+    };
+    same([['destination' => 'United Kingdom', 'buyrate' => 0.015, 'buyrateinitblock' => 1, 'buyrateincrement' => 1]], $row('44'), 'updated, existing name kept');
+    same('Afghanistan Mobile - MTN', $row('9376')[0]['destination'], 'new prefix with the deck\'s name');
+    same(0.02, (float) $row('44', 1)[0]['buyrate'], 'other provider untouched');
+    same(1, count($row('999999')), 'missing prefix kept by default');
+    same(4, $rates->plan(2, $deck['rows'])['unchanged'], 'second run changes nothing');
+
+    same(1, $rates->apply(2, $deck['rows'], true)['removed'], 'remove missing');
+    same([], $row('999999'));
+
+    $undo = \Gateway\BuyRates::parse($backup);
+    $rates->apply(2, $undo['rows'], true);
+    unlink($backup);
+    same(0.01, (float) $row('44')[0]['buyrate'], 'undo: old rate back');
+    same(60, (int) $row('44')[0]['buyrateinitblock']);
+    same(1, count($row('999999')), 'undo: old prefix back');
+    same([], $row('9376'), 'undo: new rate gone');
+});
+
+test('buy rates: MagnusBilling column order, bad lines, repeats and currency conversion', function () {
+    $file = rateFile("447;UK Mobile;0,05;30;6\n4420;London;0.01\n447;UK Mobile;0.06;30;6\n");
+    $deck = \Gateway\BuyRates::parse($file, 0.5);
+    unlink($file);
+    same([], $deck['errors']);
+    same(1, $deck['duplicates'], 'repeated prefix');
+    same(['prefix' => '447', 'destination' => 'UK Mobile', 'rate' => 0.03, 'init' => 30, 'increment' => 6, 'minimum' => 0], $deck['rows']['447'], 'last one wins, multiplied');
+    same(1, $deck['rows']['4420']['init'], 'blocks default to 1');
+
+    $file = rateFile("prefix,destination,rate\n44,UK,abc\n+33,France,0.01\n49,Germany,0.02\n");
+    $deck = \Gateway\BuyRates::parse($file);
+    unlink($file);
+    same(2, count($deck['errors']), 'bad lines reported');
+    check(strpos($deck['errors'][0], 'line 2') === 0, 'with line numbers');
+
+    $file = rateFile("Code,Price\n");
+    $deck = \Gateway\BuyRates::parse($file);
+    unlink($file);
+    same([], $deck['rows'], 'header only');
+
+    $file = rateFile("Country,Cost\nUK,0.1\n");
+    try {
+        \Gateway\BuyRates::parse($file);
+        check(false, 'needs a prefix column');
+    } catch (\RuntimeException $e) {
+        check(strpos($e->getMessage(), 'prefix') !== false, 'explains the missing column');
+    }
+    unlink($file);
+
+    $rates = new \Gateway\BuyRates(buyRatesDb());
+    same('Voxbeam Gold', $rates->createProvider('Voxbeam Gold')['name'], 'create provider');
+});
+
 // ------------------------------------------------------------ referrals
 
 /** Creates and pays a web order; returns the credited order. */

@@ -445,6 +445,26 @@ bash /var/www/unitycarrier-pay/bin/backup.sh --restore /root/unitycarrier-backup
 
 To change the time, the number of copies kept, the Telegram copy or call history, edit `backup` in `config.php`, then run `install.sh --yes`. The log is in `/var/log/unitycarrier-backup.log`.
 
+## Buy rates from a carrier rate deck
+
+`bin/buy-rates.php` loads a carrier's rate deck (for example Voxbeam's `VOXBEAM_PLATINUM.csv`) as a provider's buy rates in MagnusBilling, under **Providers → Provider Rates**. MagnusBilling uses these for the cost of each call and for LCR trunk groups. It reads carrier files with a header (prefix, destination, rate, first block, increment, currency) and MagnusBilling's own import order.
+
+Copy the file to the server, then preview. Nothing is saved yet:
+
+```bash
+php /root/unitycarrier-src/magnus-oxapay-gateway/bin/buy-rates.php /root/VOXBEAM_PLATINUM.csv
+```
+
+The provider is picked from the file name ("VOXBEAM_…" matches a provider or trunk named Voxbeam). Otherwise add `--provider NAME`, or `--providers` to list them. Run the same command with `--apply` to save it.
+
+- **Changes:** new prefixes are added with the deck's names, changed rates are updated, existing destination names are kept, and other providers are not touched.
+- **Backup:** before saving, the provider's current rates are saved in `/root/unitycarrier-backups/buy-rates-*.csv`. The output shows the command that puts them back.
+- `--remove-missing` also deletes this provider's rates for prefixes the new deck no longer has. Use it when the deck is a full A–Z list.
+- `--multiply 0.92` converts the rates, for a USD deck in a MagnusBilling that bills in another currency.
+- `--create` creates the provider if it doesn't exist yet. Then choose it as the **Provider** of your trunk in MagnusBilling.
+
+Buy rates are only your cost. What customers pay comes from the plan's sell rates.
+
 ## Customer-panel add-on (Top up, Telegram, two-step login)
 
 This adds two items to the menu your customers see in the MagnusBilling 8 panel. Customers also get a desktop icon for each.
