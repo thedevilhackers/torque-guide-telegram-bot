@@ -357,6 +357,147 @@ trait BotExtras
             : []);
     }
 
+    // ------------------------------------------------------- panel password
+
+    /** Resets per account per day. */
+    private static $passwordResetsPerDay = 5;
+
+    /**
+     * 🔑 Panel password: linked customers get a new password for the customer panel (forgot it, or want a new one).
+     * Their SIP password is not changed. Also opened by /password and the link t.me/<bot>?start=pw.
+     */
+    private function sendPasswordMenu(string $chatId): void
+    {
+        $user = $this->passwordUser($chatId);
+        if ($user === null) {
+            return;
+        }
+        $url = $this->app->panelLoginUrl();
+        $this->say($chatId, '🔑 <b>Panel password</b> · <code>' . self::e((string) $user['username']) . "</code>\n"
+            . 'Forgot your password, or want a new one? This changes the password you use to log in to the customer panel'
+            . ($url !== '' ? ' at ' . self::e($url) : '') . ".\n"
+            . 'Your SIP login and your phones keep working as they are.', ['reply_markup' => ['inline_keyboard' => [
+                [['text' => '🎲 Make a new password', 'callback_data' => 'pw:new']],
+                [['text' => '✏️ Choose my own', 'callback_data' => 'pw:own']],
+            ]]]);
+    }
+
+    private function onPasswordButton(string $chatId, string $data): void
+    {
+        if ($data === 'pw') {
+            $this->sendPasswordMenu($chatId);
+            return;
+        }
+        $user = $this->passwordUser($chatId);
+        if ($user === null) {
+            return;
+        }
+        if ($data === 'pw:own') {
+            $this->setSession($chatId, 'cust_pw', ['username' => (string) $user['username']]);
+            $this->say($chatId, "✏️ Send your new password: 6 to 30 characters, no spaces or quotes.\nI delete your message as soon as I have read it.", $this->cancelKeyboard());
+            return;
+        }
+        if ($data === 'pw:new') {
+            $password = $this->changePanelPassword($chatId, $user, null);
+            if ($password !== null) {
+                $url = $this->app->panelLoginUrl();
+                $this->say($chatId, '✅ <b>New panel password</b> for <code>' . self::e((string) $user['username']) . "</code>:\n"
+                    . '<code>' . self::e($password) . "</code>\n\n"
+                    . 'Log in' . ($url !== '' ? ' at ' . self::e($url) : '') . ' with username <code>' . self::e((string) $user['username'])
+                    . '</code> and this password. Tap the password to copy it.' . $this->twoStepNote($user)
+                    . "\n\n🗑 Delete this message once you have saved the password.");
+            }
+        }
+    }
+
+    /** The password the customer typed after "Choose my own". */
+    private function passwordTyped(string $chatId, array $data, array $message): void
+    {
+        try {
+            $this->tg()->call('deleteMessage', ['chat_id' => $chatId, 'message_id' => (int) ($message['message_id'] ?? 0)]);
+        } catch (\Throwable $e) {
+        }
+        $user = $this->passwordUser($chatId);
+        if ($user === null || strcasecmp((string) $user['username'], (string) ($data['username'] ?? '')) !== 0) {
+            $this->clearSession($chatId);
+            return;
+        }
+        $password = $this->changePanelPassword($chatId, $user, (string) ($message['text'] ?? ''));
+        if ($password === null) {
+            return; // the reason was sent; they can type another one or Cancel
+        }
+        $this->clearSession($chatId);
+        $url = $this->app->panelLoginUrl();
+        $this->say($chatId, '✅ Your new panel password is saved. Log in' . ($url !== '' ? ' at ' . self::e($url) : '')
+            . ' with username <code>' . self::e((string) $user['username']) . '</code>.' . $this->twoStepNote($user));
+    }
+
+    /**
+     * @return string|null the new password, or null after telling the customer why not
+     */
+    private function changePanelPassword(string $chatId, array $user, ?string $typed): ?string
+    {
+        $username = (string) $user['username'];
+        if (!$this->app->db()->rateLimit('pwreset:' . strtolower($username), self::$passwordResetsPerDay, 86400)) {
+            $this->clearSession($chatId);
+            $this->say($chatId, 'The password of this account was changed several times today. Please try again tomorrow, or contact support.',
+                ['reply_markup' => ['inline_keyboard' => [[['text' => '🆘 Support', 'callback_data' => 'sup']]]]]);
+            return null;
+        }
+        try {
+            $password = $this->app->adminTools()->resetPanelPassword($user, $typed, 'telegram ' . $this->actor);
+        } catch (UserError $e) {
+            if ($e->errorCode === 'invalid_password') {
+                $this->say($chatId, '⚠️ ' . self::e($e->getMessage()) . ' Send another one, or tap Cancel.', $this->cancelKeyboard());
+                return null;
+            }
+            $this->passwordFailed($chatId, $username, $e);
+            return null;
+        } catch (\Throwable $e) {
+            $this->passwordFailed($chatId, $username, $e);
+            return null;
+        }
+        $this->notifyOtherAdmins('', '🔑 Account <code>' . self::e($username) . '</code> set a new panel password from Telegram (' . self::e($this->actor) . ').');
+
+        return $password;
+    }
+
+    private function passwordFailed(string $chatId, string $username, \Throwable $e): void
+    {
+        $this->clearSession($chatId);
+        $this->app->log('warning', 'Panel password reset failed', ['user' => $username, 'error' => $e->getMessage()]);
+        $this->say($chatId, 'Sorry, the password could not be changed right now. Nothing was changed. Please try again later, or contact support.');
+        $this->notifyOtherAdmins('', '⚠️ Panel password reset for <code>' . self::e($username) . '</code> failed: ' . self::e($e->getMessage()));
+    }
+
+    /** The account linked to this chat, or null after explaining how to link it. */
+    private function passwordUser(string $chatId): ?array
+    {
+        $username = $this->app->customers()->linkedUsername($chatId);
+        $user = $username !== null ? $this->payments()->lookupUser($username) : null;
+        if ($user === null) {
+            $this->clearSession($chatId);
+            $this->say($chatId, '🔑 To get a new password here, this Telegram has to be linked to your account first. '
+                . 'Ask us for an invite link: tap Support and tell us your username.',
+                ['reply_markup' => ['inline_keyboard' => [[['text' => '🆘 Support', 'callback_data' => 'sup']]]]]);
+        }
+
+        return $user;
+    }
+
+    private function twoStepNote(array $user): string
+    {
+        try {
+            $row = (new MagnusDb($this->app))->user((int) $user['id']);
+            if (!empty($row['googleAuthenticator_enable'])) {
+                return "\n🔐 Two-step login stays on: you still need the code from your authenticator app.";
+            }
+        } catch (\Throwable $e) {
+        }
+
+        return '';
+    }
+
     // ----------------------------------------------------- admin: extra buttons
 
     /**
@@ -492,12 +633,18 @@ trait BotExtras
                 $this->askSettingChange($chatId, 'ref_enabled', empty($this->app->config['referral']['enabled']) ? 'on' : 'off');
                 return true;
             case 'refset':
-                $name = $arg === 'friend' ? 'ref_friend_percent' : 'ref_percent';
-                $this->setSession($chatId, 'adm_setting', ['name' => $name]);
-                $this->say($chatId, $arg === 'friend'
-                    ? '🎁 Welcome bonus for the <b>invited friend</b>, in % of their first top-up? (e.g. <code>5</code>, or <code>0</code> for none)'
-                    : '🎁 Bonus for the <b>customer who invites</b>, in % of the friend\'s first top-up? (e.g. <code>5</code>, or <code>0</code> for none)',
-                    $this->cancelKeyboard());
+                $names = ['friend' => 'ref_friend_percent', 'percent' => 'ref_percent', 'mamount' => 'ref_milestone_amount', 'mbonus' => 'ref_milestone_bonus'];
+                $questions = [
+                    'friend' => '🎁 Welcome bonus for the <b>invited friend</b>, in % of their first top-up? (e.g. <code>5</code>, or <code>0</code> for none)',
+                    'percent' => '🎁 Bonus for the <b>customer who invites</b>, in % of the friend\'s first top-up? (e.g. <code>5</code>, or <code>0</code> for none)',
+                    'mamount' => '🏁 The inviter gets the fixed bonus when the friend\'s top-ups reach <b>how much in total</b>? (e.g. <code>100</code>)',
+                    'mbonus' => '🏁 How much <b>credit</b> does the inviter get then? (e.g. <code>15</code>, or <code>0</code> to turn it off)',
+                ];
+                if (!isset($names[$arg])) {
+                    return true;
+                }
+                $this->setSession($chatId, 'adm_setting', ['name' => $names[$arg]]);
+                $this->say($chatId, $questions[$arg], $this->cancelKeyboard());
                 return true;
             case 'fraudset':
                 $names = ['daily' => 'fraud_daily', 'hour' => 'fraud_hour', 'rate' => 'fraud_rate', 'calls' => 'fraud_calls'];
@@ -648,8 +795,10 @@ trait BotExtras
         if ($referrals->enabled() && $code !== '' && $referrals->referrerFor($code) !== null) {
             $this->app->db()->kvSet('ref:chat:' . $chatId, (string) json_encode(['code' => $code, 'until' => time() + 30 * 86400]));
             $r = $this->app->config['referral'];
-            $this->say($chatId, '🎁 <b>A friend invited you!</b>' . "\nYou get <b>" . self::e(rtrim(rtrim(number_format((float) $r['friend_percent'], 2), '0'), '.'))
-                . '%</b> extra credit on your first top-up of ' . self::e($this->payments()->money($r['min_amount'])) . ' or more.');
+            $this->say($chatId, '🎁 <b>A friend invited you!</b>' . ((float) $r['friend_percent'] > 0
+                ? "\nYou get <b>" . self::e(rtrim(rtrim(number_format((float) $r['friend_percent'], 2), '0'), '.'))
+                    . '%</b> extra credit on your first top-up of ' . self::e($this->payments()->money($r['min_amount'])) . ' or more.'
+                : ''));
         }
         $this->sendWelcome($chatId, $admin);
     }
@@ -676,19 +825,9 @@ trait BotExtras
             $this->say($chatId, 'Link your Telegram to your account first: ask us for an invite link, or open the customer panel and tap Connect Telegram.');
             return;
         }
-        $r = $this->app->config['referral'];
         $links = $referrals->links($username);
         $stats = $referrals->stats($username);
-        $percent = static function ($value): string {
-            return rtrim(rtrim(number_format((float) $value, 2), '0'), '.') . '%';
-        };
-        $lines = [
-            '🎁 <b>Invite friends, get bonus credit</b>',
-            'When a friend tops up ' . self::e($this->payments()->money($r['min_amount'])) . ' or more for the first time, you get <b>'
-                . self::e($percent($r['percent'])) . '</b> of it as credit, and they get <b>' . self::e($percent($r['friend_percent'])) . '</b> extra.',
-            '',
-            'Your link: ' . self::e($links['web']),
-        ];
+        $lines = array_merge(['🎁 <b>Invite friends, get bonus credit</b>'], $referrals->rules(), ['', 'Your link: ' . self::e($links['web'])]);
         if ($links['telegram'] !== '') {
             $lines[] = 'Telegram: ' . self::e($links['telegram']);
         }
@@ -712,6 +851,10 @@ trait BotExtras
             'On a new friend\'s first top-up of ' . self::e($this->payments()->money($r['min_amount'])) . ' or more:',
             '• the customer who invited gets <b>' . self::e($percent($r['percent'])) . '</b> as credit',
             '• the friend gets <b>' . self::e($percent($r['friend_percent'])) . '</b> extra',
+            $this->app->referrals()->milestoneOn()
+                ? '🏁 When the friend\'s top-ups reach ' . self::e($this->payments()->money($r['milestone_amount'], true)) . ' in total, the customer who invited gets <b>'
+                    . self::e(Referrals::credit((float) $r['milestone_bonus'])) . ' credit</b> (once per friend)'
+                : '🏁 Fixed bonus when the friend\'s top-ups reach a total: <b>off</b>',
             'At most ' . self::e(number_format((float) $r['max_bonus'], 2)) . ' credit each, ' . (int) $r['max_per_month'] . ' rewards per customer a month'
                 . ((int) $r['max_account_age_days'] > 0 ? ', only accounts newer than ' . (int) $r['max_account_age_days'] . ' days' : '') . ' <i>(config.php)</i>.',
         ];
@@ -723,12 +866,14 @@ trait BotExtras
             foreach ($recent as $row) {
                 $lines[] = ($icons[$row['status']] ?? '•') . ' <code>' . self::e((string) $row['referrer']) . '</code> → <code>' . self::e((string) $row['friend']) . '</code>'
                     . ($row['status'] === 'rewarded' ? ' · ' . self::e(number_format((float) $row['referrer_bonus'], 2)) . ' / ' . self::e(number_format((float) $row['friend_bonus'], 2)) : '')
+                    . (($row['milestone_status'] ?? '') === 'paid' ? ' · 🏁 ' . self::e(number_format((float) $row['milestone_bonus'], 2)) : '')
                     . (!empty($row['note']) ? ' · ' . self::e((string) $row['note']) : '');
             }
         }
         $this->say($chatId, implode("\n", $lines), ['reply_markup' => ['inline_keyboard' => [
             [['text' => !empty($r['enabled']) ? '⏸ Turn off' : '▶️ Turn on', 'callback_data' => 'adm:reftoggle']],
             [['text' => '✏️ Inviter bonus %', 'callback_data' => 'adm:refset:percent'], ['text' => '✏️ Friend bonus %', 'callback_data' => 'adm:refset:friend']],
+            [['text' => '🏁 Top-up total', 'callback_data' => 'adm:refset:mamount'], ['text' => '🏁 Fixed bonus', 'callback_data' => 'adm:refset:mbonus']],
             [['text' => '« Settings', 'callback_data' => 'adm:settings']],
         ]]]);
     }

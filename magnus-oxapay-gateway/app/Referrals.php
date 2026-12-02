@@ -12,6 +12,9 @@ namespace Gateway;
  * each capped at referral.max_bonus. Abuse rules: no self-referral, only customers who never paid before, accounts
  * younger than referral.max_account_age_days (when MagnusBilling says), at most referral.max_per_month rewards per
  * referrer in 30 days. Every reward is idempotent and logged; admins are told.
+ *
+ * Milestone: once the friend's paid top-ups reach referral.milestone_amount in total, the referrer also gets
+ * referral.milestone_bonus credit, once per friend (e.g. 15 credit when the friend has topped up 100).
  */
 final class Referrals
 {
@@ -106,10 +109,10 @@ final class Referrals
     public function stats(string $username): array
     {
         $row = $this->app->db()->one(
-            'SELECT COUNT(*) AS friends, SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS rewarded,
-                    SUM(CASE WHEN status = ? THEN referrer_bonus ELSE 0 END) AS earned
+            'SELECT COUNT(*) AS friends, SUM(CASE WHEN status = ? OR milestone_status = ? THEN 1 ELSE 0 END) AS rewarded,
+                    SUM(CASE WHEN status = ? THEN referrer_bonus ELSE 0 END) + SUM(CASE WHEN milestone_status = ? THEN milestone_bonus ELSE 0 END) AS earned
              FROM ' . $this->t('referrals') . ' WHERE referrer = ?',
-            ['rewarded', 'rewarded', strtolower($username)]
+            ['rewarded', 'paid', 'rewarded', 'paid', strtolower($username)]
         );
 
         return ['friends' => (int) ($row['friends'] ?? 0), 'rewarded' => (int) ($row['rewarded'] ?? 0), 'earned' => (float) ($row['earned'] ?? 0)];
@@ -167,6 +170,119 @@ final class Referrals
         if (!$this->enabled()) {
             return;
         }
+        $this->firstTopup($order);
+        $this->milestone($order);
+    }
+
+    /**
+     * The rules for customers, as short HTML sentences, e.g. "When their top-ups reach €100 in total, you get 15 credit."
+     *
+     * @return string[]
+     */
+    public function rules(): array
+    {
+        $r = $this->app->config['referral'];
+        $payments = $this->app->payments();
+        $percent = static function ($value): string {
+            return rtrim(rtrim(number_format((float) $value, 2), '0'), '.') . '%';
+        };
+        $out = [];
+        $parts = [];
+        if ((float) ($r['percent'] ?? 0) > 0) {
+            $parts[] = 'you get <b>' . self::e($percent($r['percent'])) . '</b> of it as credit';
+        }
+        if ((float) ($r['friend_percent'] ?? 0) > 0) {
+            $parts[] = 'they get <b>' . self::e($percent($r['friend_percent'])) . '</b> extra';
+        }
+        if ($parts !== []) {
+            $out[] = 'When a friend tops up ' . self::e($payments->money($r['min_amount'] ?? 0)) . ' or more for the first time, ' . implode(' and ', $parts) . '.';
+        }
+        if ($this->milestoneOn()) {
+            $out[] = 'When ' . ($parts !== [] ? 'their' : 'a friend\'s') . ' top-ups reach ' . self::e($payments->money($r['milestone_amount'], true))
+                . ' in total, you get <b>' . self::e(self::credit((float) $r['milestone_bonus'])) . ' credit</b>' . ($parts !== [] ? ' more' : '') . '.';
+        }
+
+        return $out;
+    }
+
+    public function milestoneOn(): bool
+    {
+        return (float) $this->cfg('milestone_bonus', 0) > 0 && (float) $this->cfg('milestone_amount', 0) > 0;
+    }
+
+    /** "15" or "15.50". */
+    public static function credit(float $value): string
+    {
+        return floor($value) == $value ? number_format($value, 0) : number_format($value, 2);
+    }
+
+    /**
+     * Fixed bonus for the referrer once the friend's paid top-ups reach referral.milestone_amount (once per friend).
+     */
+    private function milestone(array $order): void
+    {
+        if (!$this->milestoneOn()) {
+            return;
+        }
+        $db = $this->app->db();
+        $friend = strtolower((string) $order['username']);
+        $ref = $db->one('SELECT * FROM ' . $this->t('referrals') . " WHERE friend = ? AND milestone_status = '' AND status <> 'rejected'", [$friend]);
+        if ($ref === null) {
+            return;
+        }
+        $target = (float) $this->cfg('milestone_amount');
+        $paid = $db->one('SELECT COALESCE(SUM(amount), 0) AS total FROM ' . $db->table('orders') . " WHERE LOWER(username) = ? AND status = 'credited'", [$friend]);
+        $total = (float) ($paid['total'] ?? 0);
+        if ($total + 0.000001 < $target) {
+            return;
+        }
+        $recent = $db->one(
+            'SELECT COUNT(*) AS n FROM ' . $this->t('referrals') . " WHERE referrer = ? AND milestone_status = 'paid' AND milestone_at > ?",
+            [(string) $ref['referrer'], time() - 30 * 86400]
+        );
+        if ((int) ($recent['n'] ?? 0) >= (int) $this->cfg('max_per_month', 20)) {
+            $db->run('UPDATE ' . $this->t('referrals') . " SET milestone_status = 'rejected', note = ? WHERE id = ? AND milestone_status = ''",
+                ['milestone: monthly limit reached', $ref['id']]);
+            return;
+        }
+        // Claim it: only one process pays a milestone.
+        if ($db->run('UPDATE ' . $this->t('referrals') . " SET milestone_status = 'paying', milestone_order = ? WHERE id = ? AND milestone_status = ''",
+            [(string) $order['id'], $ref['id']]) !== 1) {
+            return;
+        }
+        $bonus = round((float) $this->cfg('milestone_bonus'), 2);
+        $money = $this->app->payments()->money($target, true);
+        try {
+            $referrer = $this->app->payments()->lookupUser((string) $ref['referrer']);
+            if ($referrer === null) {
+                throw new \RuntimeException('referrer account not found');
+            }
+            $this->app->magnus()->addCredit((int) $referrer['id'], number_format($bonus, 2, '.', ''),
+                'Referral bonus: ' . $order['username'] . ' topped up ' . $money . ', referral #' . $ref['id']);
+            $db->run('UPDATE ' . $this->t('referrals') . " SET milestone_status = 'paid', milestone_bonus = ?, milestone_at = ? WHERE id = ?",
+                [$bonus, time(), $ref['id']]);
+        } catch (\Throwable $e) {
+            $db->run('UPDATE ' . $this->t('referrals') . " SET milestone_status = 'failed', note = ? WHERE id = ?",
+                [substr('milestone: ' . $e->getMessage(), 0, 500), $ref['id']]);
+            $this->app->log('error', 'Referral milestone bonus failed', ['referral' => $ref['id'], 'error' => $e->getMessage()]);
+            $this->tellAdmins('🚨 <b>Referral bonus failed</b>: ' . self::e(self::credit($bonus)) . ' credit for <code>' . self::e((string) $ref['referrer'])
+                . '</code> (friend <code>' . self::e((string) $order['username']) . '</code> reached ' . self::e($money) . '): ' . self::e($e->getMessage())
+                . '. Add it by hand with /addcredit.');
+            return;
+        }
+        $this->app->log('info', 'Referral milestone rewarded', ['referral' => $ref['id'], 'bonus' => $bonus]);
+        $this->tell($this->app->customers()->chatsForUsername((string) $ref['referrer']),
+            '🎁 <b>Referral bonus</b>' . "\nYour friend <code>" . self::e((string) $order['username']) . '</code> has topped up ' . self::e($money)
+            . ' in total. <b>+' . self::e(self::credit($bonus)) . '</b> credit was added to <code>' . self::e((string) $ref['referrer']) . '</code>. Thank you!');
+        $this->tellAdmins('🎁 Referral: <code>' . self::e((string) $order['username']) . '</code> (invited by <code>' . self::e((string) $ref['referrer'])
+            . '</code>) reached ' . self::e($money) . ' in top-ups. Bonus: ' . self::e(self::credit($bonus)) . ' credit.');
+    }
+
+    /**
+     * The percentage bonuses on the friend's first qualifying top-up.
+     */
+    private function firstTopup(array $order): void
+    {
         $db = $this->app->db();
         $ref = $db->one('SELECT * FROM ' . $this->t('referrals') . " WHERE friend = ? AND status = 'pending'", [strtolower((string) $order['username'])]);
         if ($ref === null || (float) $order['amount'] < (float) $this->cfg('min_amount', 10)) {

@@ -133,6 +133,13 @@ final class TelegramBot
                 $this->bankReceipt($chatId, $session['data'], $message);
                 return;
             }
+            if ($session['state'] === 'cust_pw') {
+                if (!in_array($text, [self::MENU_TOPUP, self::MENU_ORDERS, self::MENU_ACCOUNT, self::MENU_HELP, self::MENU_ADMIN, self::MENU_SUPPORT], true)) {
+                    $this->passwordTyped($chatId, $session['data'], $message);
+                    return;
+                }
+                $this->clearSession($chatId);
+            }
             $this->onText($chatId, $text);
         }
     }
@@ -163,6 +170,10 @@ final class TelegramBot
                     $this->acceptReferral($chatId, substr($payload, 2), $admin);
                     return;
                 }
+                if ($payload === 'pw') {
+                    $this->sendPasswordMenu($chatId);
+                    return;
+                }
                 $this->clearSession($chatId);
                 $this->sendWelcome($chatId, $admin);
                 return;
@@ -189,6 +200,12 @@ final class TelegramBot
             case '/myaccount':
             case '/me':
                 $this->sendMyAccount($chatId);
+                return;
+
+            case '/password':
+            case '/forgot':
+                $this->clearSession($chatId);
+                $this->sendPasswordMenu($chatId);
                 return;
 
             case '/support':
@@ -412,6 +429,11 @@ final class TelegramBot
             $this->buyBundle($chatId, (int) substr($data, 4));
             return;
         }
+        if ($data === 'pw' || strpos($data, 'pw:') === 0) {
+            $this->onPasswordButton($chatId, $data);
+            return;
+        }
+
         if ($data === 'calls') {
             $linked = $this->app->customers()->linkedUsername($chatId);
             if ($linked !== null) {
@@ -431,7 +453,7 @@ final class TelegramBot
             $this->say($chatId, 'Your Telegram is no longer linked to an account. Ask us for a new invite link to link it again.');
         } elseif ($data === 'cancel') {
             $state = $this->getSession($chatId)['state'];
-            $wasConfirm = $state === 'confirm' || strpos($state, 'adm_') === 0;
+            $wasConfirm = $state === 'confirm' || $state === 'cust_pw' || strpos($state, 'adm_') === 0;
             $this->clearSession($chatId);
             $this->say($chatId, $wasConfirm ? 'Cancelled. Nothing was changed.' : 'Cancelled. Send /topup to start again.');
         } elseif (strpos($data, 'amt:') === 0) {
@@ -1040,7 +1062,8 @@ final class TelegramBot
                     'theme' => 'the website theme', 'bot_description' => 'the bot description', 'bot_about' => 'the bot About text',
                     'fraud_daily' => 'the fraud daily limit', 'fraud_hour' => 'the fraud hourly limit', 'fraud_rate' => 'the expensive-call price',
                     'fraud_calls' => 'the calls-at-once limit', 'fraud_autoblock' => 'automatic blocking',
-                    'ref_enabled' => 'the referral program', 'ref_percent' => 'the referral bonus', 'ref_friend_percent' => 'the welcome bonus'];
+                    'ref_enabled' => 'the referral program', 'ref_percent' => 'the referral bonus', 'ref_friend_percent' => 'the welcome bonus',
+                    'ref_milestone_amount' => 'the referral top-up total', 'ref_milestone_bonus' => 'the fixed referral bonus'];
                 $this->notifyOtherAdmins($chatId, '⚙️ ' . self::e($this->actor) . ' changed ' . self::e($labels[(string) $action['name']] ?? 'a setting') . '.');
                 return;
 
@@ -1344,7 +1367,8 @@ final class TelegramBot
                 'report_hour' => 'report time', 'bank_instructions' => 'bank details', 'theme' => 'theme',
                 'bot_description' => 'bot description', 'bot_about' => 'bot About text', 'fraud_daily' => 'fraud daily limit',
                 'fraud_hour' => 'fraud hourly limit', 'fraud_rate' => 'expensive-call price', 'fraud_calls' => 'calls at once', 'fraud_autoblock' => 'auto-block',
-                'ref_enabled' => 'referral program', 'ref_percent' => 'referral bonus', 'ref_friend_percent' => 'welcome bonus'][$name] ?? $name;
+                'ref_enabled' => 'referral program', 'ref_percent' => 'referral bonus', 'ref_friend_percent' => 'welcome bonus',
+                'ref_milestone_amount' => 'referral top-up total', 'ref_milestone_bonus' => 'fixed referral bonus'][$name] ?? $name;
         }, array_keys($overrides));
         $low = (float) ($pay['low_balance'] ?? 0);
         $hour = (int) ($this->app->config['telegram']['report_hour'] ?? -1);
@@ -1405,6 +1429,14 @@ final class TelegramBot
         } elseif ($name === 'ref_percent' || $name === 'ref_friend_percent') {
             $text = '🎁 Give ' . ($name === 'ref_percent' ? 'the customer who invites' : 'the invited friend') . ' <b>'
                 . self::e(rtrim(rtrim(number_format((float) $value, 2), '0'), '.')) . '%</b> of the friend\'s first top-up as bonus credit?';
+        } elseif ($name === 'ref_milestone_amount' || $name === 'ref_milestone_bonus') {
+            $r = $this->app->config['referral'];
+            $amount = $name === 'ref_milestone_amount' ? (float) $value : (float) $r['milestone_amount'];
+            $bonus = $name === 'ref_milestone_bonus' ? (float) $value : (float) $r['milestone_bonus'];
+            $text = $amount > 0 && $bonus > 0
+                ? '🏁 Give the customer who invites <b>' . self::e(Referrals::credit($bonus)) . ' credit</b> once the friend\'s top-ups reach <b>'
+                    . self::e($this->payments()->money($amount, true)) . '</b> in total?'
+                : '🏁 Turn the fixed referral bonus <b>off</b>?';
         } elseif ($name === 'fraud_autoblock') {
             $text = $value === '1'
                 ? '⛔ Block customers <b>automatically</b> when they go over the daily or hourly limit? Admins still get the alert and can unblock.'
@@ -1599,6 +1631,7 @@ final class TelegramBot
             $keyboard[] = [['text' => '💳 Top up this account', 'callback_data' => 'usr:' . $user['username']]];
         }
         $keyboard[] = [['text' => '📞 My calls', 'callback_data' => 'calls'], ['text' => '🆘 Support', 'callback_data' => 'sup']];
+        $keyboard[] = [['text' => '🔑 Panel password', 'callback_data' => 'pw']];
         if ($this->bundlesForSale() !== []) {
             $keyboard[] = [['text' => '📦 Minute bundles', 'callback_data' => 'bundles']];
         }

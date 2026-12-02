@@ -31,6 +31,7 @@ final class BotProfile
         'support' => 'Message our support team',
         'bundles' => 'Minute bundles',
         'invite' => 'Invite friends, get bonus credit',
+        'password' => 'Forgot your panel password? Get a new one',
         'help' => 'Menu and help',
         'cancel' => 'Stop the current step',
     ];

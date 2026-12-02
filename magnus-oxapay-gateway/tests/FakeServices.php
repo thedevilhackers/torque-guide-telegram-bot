@@ -57,6 +57,9 @@ final class FakeServices
 
     public $magnusDown = false;
     public $oxapayDown = false;
+    /** MagnusBilling refuses password changes (e.g. an admin account). */
+    public $refusePassword = false;
+
     /** Simulates a refill that is saved by MagnusBilling but whose reply is lost. */
     public $loseNextRefillReply = false;
     /** Simulates a refill request that times out before MagnusBilling saved anything. */
@@ -200,6 +203,12 @@ final class FakeServices
                 if (isset($post[$field])) {
                     $this->users[$id][$field] = (int) $post[$field];
                 }
+            }
+            if (isset($post['password'])) {
+                if ($this->refusePassword) {
+                    return self::json(['success' => false, 'errors' => 'You are not allowed to edit this field']);
+                }
+                $this->users[$id]['password'] = (string) $post['password'];
             }
             if (isset($post['id_offer']) && $this->onOfferChange !== null) {
                 ($this->onOfferChange)($id, (int) $post['id_offer']); // like MagnusBilling's UserController

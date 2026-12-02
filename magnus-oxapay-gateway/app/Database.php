@@ -286,6 +286,12 @@ final class Database
             note VARCHAR(500) NULL
         )' . $suffix);
 
+        // Referral milestone: a fixed bonus once the friend's top-ups reach referral.milestone_amount.
+        $this->addColumn('referrals', 'milestone_status', "VARCHAR(10) NOT NULL DEFAULT ''");
+        $this->addColumn('referrals', 'milestone_bonus', 'DECIMAL(14,4) NULL');
+        $this->addColumn('referrals', 'milestone_order', 'VARCHAR(32) NULL');
+        $this->addColumn('referrals', 'milestone_at', 'BIGINT NULL');
+
         // MySQL: settings values were VARCHAR(500); bank details and the bot description can be longer.
         if ($this->pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql' && $this->kvGet('schema:settings_text') === null) {
             $this->pdo->exec('ALTER TABLE ' . $this->table('settings') . ' MODIFY svalue TEXT NOT NULL');

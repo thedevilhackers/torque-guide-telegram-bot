@@ -21,7 +21,8 @@ $prefillPromo = preg_match('/^[A-Za-z0-9]{3,20}$/', (string) ($_GET['promo'] ?? 
 // ?ref=CODE: arrived through a customer's invite link (remembered by app.js and sent with the payment).
 $refNote = '';
 $referrals = $app->referrals();
-if ($referrals->enabled() && is_string($_GET['ref'] ?? null) && $referrals->referrerFor((string) $_GET['ref']) !== null) {
+if ($referrals->enabled() && is_string($_GET['ref'] ?? null) && $referrals->referrerFor((string) $_GET['ref']) !== null
+    && (float) $app->config['referral']['friend_percent'] > 0) {
     $r = $app->config['referral'];
     $refNote = '🎁 A friend invited you: get ' . rtrim(rtrim(number_format((float) $r['friend_percent'], 2), '0'), '.')
         . '% extra credit on your first top-up of ' . $payments->money($r['min_amount']) . ' or more.';

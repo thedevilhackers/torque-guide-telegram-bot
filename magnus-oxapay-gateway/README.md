@@ -290,6 +290,7 @@ Payment alerts carry buttons too:
   4. Approving credits the account and tells the customer.
 - 🎟 **Promo code**: entered while topping up in the bot, or on the website ("Have a promo code?"). It adds extra credit on top of the bonus tiers.
 - 📞 **My calls**: under 👤 My account, the latest calls with duration and cost.
+- 🔑 **Panel password** (under 👤 My account, or `/password`): customers whose Telegram is linked to their account can get a new customer-panel password, either random or one they type. A typed password is deleted from the chat straight away. Their SIP password and phones aren't changed, and two-step login stays on. There's a limit of 5 changes per account per day, and admins are told each time (never the password). Link `https://t.me/<bot>?start=pw` from your website or login page as "Forgot password?".
 - 🪫 **Low-balance alert**: linked customers get a message with a **Top up now** button when their balance drops below the threshold. It is sent once per drop.
 
 **View-only admins:** to let someone see orders, accounts, stats, live calls and call records without changing anything, run:
@@ -373,6 +374,7 @@ Telegram shows the description only in an empty chat. To check it, open the bot 
 - **Where customers find their link:** in the panel add-on (**Top up → 🎁 Invite friends**, with a Copy button) and with `/invite` in the bot (with a Share button).
 - **Link formats:** `https://…/pay/?ref=CODE` for the website, `https://t.me/<bot>?start=r_CODE` for Telegram. The website remembers the invite for 30 days, and so does the bot for that chat.
 - **The bonus:** when the invited friend makes their first top-up of at least `min_amount` (default 10), both get bonus credit in MagnusBilling. The inviter gets `percent` (default 5%) and the friend gets `friend_percent` (5%), each up to `max_bonus` (20). Both are told in Telegram, and admins see each one.
+- **Fixed bonus for bigger customers:** once the friend's paid top-ups reach `milestone_amount` in total (default 100), the inviter also gets `milestone_bonus` credit (default 15). It's paid once per friend, and every top-up counts, not just the first. Set `milestone_bonus` to 0 to turn it off.
 - **Rules against abuse:**
   - no inviting yourself;
   - only friends who never paid before;
@@ -380,7 +382,7 @@ Telegram shows the description only in an empty chat. To check it, open the bot 
   - at most `max_per_month` (20) rewards per inviter in 30 days;
   - each bonus is paid once.
   If a bonus fails, admins get the details to add it by hand.
-- **Settings:** in **🛠 Admin panel → ⚙️ Settings → 🎁 Referrals** you can turn it on or off, change both percentages and see the latest referrals. The other values are under `referral` in `config.php`.
+- **Settings:** in **🛠 Admin panel → ⚙️ Settings → 🎁 Referrals** you can turn it on or off, change both percentages, the top-up total and the fixed bonus (**🏁** buttons), and see the latest referrals. The other values are under `referral` in `config.php`.
 
 ## Minute bundles
 

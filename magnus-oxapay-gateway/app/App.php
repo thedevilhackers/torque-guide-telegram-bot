@@ -127,6 +127,8 @@ final class App
                 'max_bonus' => 20,            // most credit either side gets for one referral
                 'max_per_month' => 20,        // most rewarded referrals per customer in 30 days
                 'max_account_age_days' => 30, // the friend's MagnusBilling account must be newer than this (0 = any)
+                'milestone_amount' => 100,    // when the friend's top-ups reach this total...
+                'milestone_bonus' => 15,      // ...the customer who invited gets this much credit, once (0 = off)
             ],
             'backup' => [
                 // Nightly backups (bin/backup.sh, installed by install.sh)
@@ -389,6 +391,20 @@ final class App
         }
 
         return ['sent' => $sent, 'failed' => $failed];
+    }
+
+    /** Address of the customer panel (panel.login_url, or the one saved by panel-addon.php set-login-url), or ''. */
+    public function panelLoginUrl(): string
+    {
+        $url = trim((string) ($this->config['panel']['login_url'] ?? ''));
+        if ($url === '') {
+            try {
+                $url = trim((string) $this->db()->kvGet('panel:login_url'));
+            } catch (\Throwable $e) {
+            }
+        }
+
+        return $url;
     }
 
     public function isAdminChat($chatId): bool

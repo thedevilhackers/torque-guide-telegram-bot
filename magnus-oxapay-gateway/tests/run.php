@@ -1227,7 +1227,7 @@ test('bot profile: standard description, About text and command menus', function
     $about = telegramCalls($fake, 'setMyShortDescription')[0]['short_description'];
     check(\Gateway\BotProfile::length($about) <= 120 && strpos($about, 'Test Carrier') !== false, 'about fits and names the company');
     $menus = telegramCalls($fake, 'setMyCommands');
-    same(['topup', 'myorders', 'myaccount', 'status', 'support', 'bundles', 'invite', 'help', 'cancel'], commandNames($menus[0]), 'customer menu');
+    same(['topup', 'myorders', 'myaccount', 'status', 'support', 'bundles', 'invite', 'password', 'help', 'cancel'], commandNames($menus[0]), 'customer menu');
     check(!isset($menus[0]['scope']), 'customer menu is the default');
     same(['type' => 'chat', 'chat_id' => 999], $menus[1]['scope'], 'admin menu in the admin chat');
     check(in_array('addcredit', commandNames($menus[1]), true) && in_array('topup', commandNames($menus[1]), true), 'admins get both menus');
@@ -1821,6 +1821,87 @@ test('call records: view-only admins can look, customers cannot; old databases a
     check(strpos(tgSay($app, $fake, 999, '/failed')['text'], 'cannot read the MagnusBilling database') !== false, 'no database explained');
 });
 
+// ------------------------------------------------------------ panel password
+
+test('panel password: linked customers get a new one or choose their own; SIP untouched', function () {
+    [$app, $fake] = makeApp(['panel' => ['login_url' => 'https://www.carrier.test/panel/']]);
+    linkChat($app, $fake, 4242, 'alice');
+
+    $account = tgSay($app, $fake, 4242, '/myaccount', 'customer');
+    $menu = tgTap($app, $fake, 4242, findButton($account, 'Panel password'));
+    check(strpos($menu['text'], '🔑 <b>Panel password</b> · <code>alice</code>') === 0, 'menu');
+    check(strpos($menu['text'], 'https://www.carrier.test/panel/') !== false && strpos($menu['text'], 'SIP login') !== false, 'where, and SIP unchanged');
+
+    $reply = tgTap($app, $fake, 4242, findButton($menu, 'Make a new password'));
+    $password = (string) ($fake->users[7]['password'] ?? '');
+    check(preg_match('/^[A-Za-z2-9]{12}$/', $password) === 1, 'random 12-character password saved in MagnusBilling: ' . $password);
+    check(strpos($reply['text'], '<code>' . $password . '</code>') !== false, 'shown to the customer');
+    $alerts = array_values(array_filter(messagesTo($fake, '999'), static function (array $m): bool {
+        return strpos($m['text'], 'panel password') !== false;
+    }));
+    same(1, count($alerts), 'admins told');
+    check(strpos($alerts[0]['text'], $password) === false, 'never the password itself');
+    $sipSaves = array_filter($fake->magnusCalls ?? [], static function ($c): bool {
+        return ($c['module'] ?? '') === 'sip' && ($c['action'] ?? '') === 'save';
+    });
+    same([], $sipSaves, 'SIP account not changed');
+
+    // Choose my own: the typed message is deleted, bad passwords are explained and can be retried.
+    tgTap($app, $fake, 4242, 'pw:own');
+    $type = static function (string $text, int $id) use ($app, $fake): array {
+        $app->bot()->handleUpdate(['message' => ['message_id' => $id, 'chat' => ['id' => 4242, 'type' => 'private'],
+            'from' => ['id' => 4242, 'username' => 'customer'], 'text' => $text]]);
+        $replies = messagesTo($fake, '4242');
+        return end($replies);
+    };
+    $bad = $type('my pass', 501);
+    check(strpos($bad['text'], 'Use 6 to 30 characters') !== false, 'bad password explained');
+    same($password, $fake->users[7]['password'], 'not changed');
+    $type('123456', 502);
+    same($password, $fake->users[7]['password'], 'too simple');
+    throwsUserError(static function () use ($app): void {
+        $app->adminTools()->resetPanelPassword(['id' => 7, 'username' => 'alicebob'], 'ALICEBOB', 'test');
+    }, 'invalid_password');
+    $ok = $type('Sunny-Day-77', 503);
+    same('Sunny-Day-77', $fake->users[7]['password'], 'own password saved');
+    check(strpos($ok['text'], 'saved') !== false && strpos($ok['text'], 'Sunny-Day-77') === false, 'confirmed without repeating it');
+    same([501, 502, 503], array_column(telegramCalls($fake, 'deleteMessage'), 'message_id'), 'typed passwords deleted');
+    check(strpos(tgSay($app, $fake, 4242, 'hello', 'customer')['text'] ?? '', 'saved') === false, 'flow finished');
+
+    // A menu button while waiting is not taken as the password.
+    tgTap($app, $fake, 4242, 'pw:own');
+    tgSay($app, $fake, 4242, '👤 My account', 'customer');
+    same('Sunny-Day-77', $fake->users[7]['password'], 'menu text is not a password');
+});
+
+test('panel password: only for linked chats, deep link, daily limit, MagnusBilling refusal', function () {
+    [$app, $fake] = makeApp();
+    $reply = tgSay($app, $fake, 5151, '/password', 'stranger');
+    check(strpos($reply['text'], 'has to be linked to your account') !== false, 'not linked: explained');
+    tgTap($app, $fake, 5151, 'pw:new');
+    check(!isset($fake->users[7]['password']), 'nothing changed');
+
+    linkChat($app, $fake, 4242, 'alice');
+    $deep = tgSay($app, $fake, 4242, '/start pw', 'customer');
+    check(strpos($deep['text'], 'Panel password') !== false, 't.me/bot?start=pw opens it');
+
+    for ($i = 0; $i < 5; $i++) {
+        tgTap($app, $fake, 4242, 'pw:new');
+    }
+    $fifth = $fake->users[7]['password'];
+    $limited = tgTap($app, $fake, 4242, 'pw:new');
+    check(strpos($limited['text'], 'several times today') !== false, 'daily limit');
+    same($fifth, $fake->users[7]['password'], 'not changed after the limit');
+
+    [$app, $fake] = makeApp();
+    linkChat($app, $fake, 4242, 'alice');
+    $fake->refusePassword = true;
+    $failed = tgTap($app, $fake, 4242, 'pw:new');
+    check(strpos($failed['text'], 'could not be changed') !== false, 'customer gets a plain message');
+    $adminMessages = messagesTo($fake, '999');
+    check(strpos(end($adminMessages)['text'] ?? '', 'failed') !== false, 'admins get the reason');
+});
+
 // ------------------------------------------------------------ buy rates import
 
 /** MagnusBilling's provider tables (pkg_prefix, pkg_provider, pkg_trunk, pkg_rate_provider) in SQLite. */
@@ -1955,7 +2036,7 @@ function bonusRefills(FakeServices $fake): array
 }
 
 test('referrals: invited friend and inviter both get a bonus on the first top-up', function () {
-    [$app, $fake] = makeApp(['referral' => ['percent' => 10, 'friend_percent' => 5, 'min_amount' => 10, 'max_bonus' => 20]]);
+    [$app, $fake] = makeApp(['referral' => ['percent' => 10, 'friend_percent' => 5, 'min_amount' => 10, 'max_bonus' => 20, 'milestone_bonus' => 0]]);
     linkChat($app, $fake, 555, 'alice');
     $code = $app->referrals()->codeFor('alice');
     same($code, $app->referrals()->codeFor('ALICE'), 'one code per customer');
@@ -1974,6 +2055,53 @@ test('referrals: invited friend and inviter both get a bonus on the first top-up
     // Only the first top-up counts.
     paidOrder($app, $fake, '100234', '100', $code);
     same(2, count(bonusRefills($fake)), 'no second bonus');
+});
+
+test('referrals: the inviter gets 15 credit once the friend has topped up 100 in total', function () {
+    [$app, $fake] = makeApp(['referral' => ['percent' => 0, 'friend_percent' => 0, 'milestone_amount' => 100, 'milestone_bonus' => 15]]);
+    linkChat($app, $fake, 555, 'alice');
+    $code = $app->referrals()->codeFor('alice');
+    $rules = $app->referrals()->rules();
+    same(1, count($rules), 'only the fixed bonus is on');
+    check(strpos($rules[0], "a friend's top-ups reach") !== false && strpos($rules[0], '100 in total, you get <b>15 credit</b>') !== false, $rules[0]);
+
+    paidOrder($app, $fake, '100234', '40', $code);
+    paidOrder($app, $fake, '100234', '50');
+    same([], bonusRefills($fake), '90 in total: not yet');
+    paidOrder($app, $fake, '100234', '10');
+    $bonuses = bonusRefills($fake);
+    same(1, count($bonuses), '100 in total: bonus');
+    same([7, 15.0], [$bonuses[0]['id_user'], $bonuses[0]['credit']], 'the inviter gets 15');
+    check(strpos($bonuses[0]['description'], 'topped up') !== false, 'described in MagnusBilling');
+    $msg = messagesTo($fake, '555');
+    check(strpos(end($msg)['text'], '+15</b> credit') !== false, 'inviter told');
+    same(['friends' => 1, 'rewarded' => 1, 'earned' => 15.0], $app->referrals()->stats('alice'));
+    paidOrder($app, $fake, '100234', '200');
+    same(1, count(bonusRefills($fake)), 'once per friend');
+
+    // Together with the first top-up bonuses: one top-up of 100 pays all three.
+    [$app, $fake] = makeApp(['referral' => ['percent' => 10, 'friend_percent' => 5, 'max_bonus' => 20]]);
+    $code = $app->referrals()->codeFor('alice');
+    paidOrder($app, $fake, '100234', '100', $code);
+    same([5.0, 10.0, 15.0], array_column(bonusRefills($fake), 'credit'), 'friend 5%, inviter 10%, then the fixed 15');
+    same(25.0, $app->referrals()->stats('alice')['earned']);
+    check(count($app->referrals()->rules()) === 2, 'both rules shown');
+
+    // Admins change it in the bot.
+    tgTap($app, $fake, 999, 'adm:refset:mbonus');
+    $confirm = tgSay($app, $fake, 999, '20');
+    check(strpos($confirm['text'], '20 credit') !== false, 'confirm text');
+    tgTap($app, $fake, 999, confirmButton($confirm));
+    same(20.0, (float) $app->config['referral']['milestone_bonus']);
+    tgTap($app, $fake, 999, 'adm:refset:mamount');
+    $confirm = tgSay($app, $fake, 999, '250');
+    tgTap($app, $fake, 999, confirmButton($confirm));
+    same(250.0, (float) $app->config['referral']['milestone_amount']);
+    $screen = tgTap($app, $fake, 999, 'adm:ref');
+    check(strpos($screen['text'], '250 in total') !== false && strpos($screen['text'], '<b>20 credit</b>') !== false, 'settings screen');
+    tgTap($app, $fake, 999, 'adm:refset:mbonus');
+    tgTap($app, $fake, 999, confirmButton(tgSay($app, $fake, 999, 'off')));
+    same(false, $app->referrals()->milestoneOn(), 'turned off');
 });
 
 test('referrals: abuse rules', function () {

@@ -184,6 +184,44 @@ final class AdminTools
         return $password;
     }
 
+    /**
+     * Gives a customer a new password for the customer panel (web login). Their SIP password does not change.
+     *
+     * @param string|null $password null for a new random one
+     * @return string the new password
+     */
+    public function resetPanelPassword(array $user, ?string $password, string $actor): string
+    {
+        $new = $password === null ? self::randomPassword() : $this->normalizeNewPassword($password);
+        if (strcasecmp($new, (string) $user['username']) === 0) {
+            throw new UserError('invalid_password', 'The password cannot be the same as the username.');
+        }
+        try {
+            $this->app->magnus()->updateRecord('user', (int) $user['id'], ['password' => $new]);
+        } catch (\Throwable $e) {
+            throw $this->billingError($e);
+        }
+        $this->app->log('info', 'Panel password reset', ['user' => (string) $user['username'], 'by' => $actor]); // never the password
+
+        return $new;
+    }
+
+    /** 12 characters that are easy to read and type (no 0/O, 1/l/I). */
+    public static function randomPassword(int $length = 12): string
+    {
+        $letters = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz';
+        $digits = '23456789';
+        $all = $letters . $digits;
+        do {
+            $password = '';
+            for ($i = 0; $i < $length; $i++) {
+                $password .= $all[random_int(0, strlen($all) - 1)];
+            }
+        } while (!preg_match('/\d/', $password) || !preg_match('/[A-Z]/', $password) || !preg_match('/[a-z]/', $password));
+
+        return $password;
+    }
+
     public function normalizeEmail(string $raw): string
     {
         $email = trim($raw);

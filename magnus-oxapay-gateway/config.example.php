@@ -114,6 +114,8 @@ return [
         'max_bonus' => 20,            // most credit either side gets for one referral
         'max_per_month' => 20,        // most rewarded referrals per customer in 30 days
         'max_account_age_days' => 30, // only MagnusBilling accounts newer than this (0 = any)
+        'milestone_amount' => 100,    // when the friend's top-ups reach this total...
+        'milestone_bonus' => 15,      // ...the customer who invited gets this much credit, once (0 = off)
     ],
 
     // ------------------------------------------------------------ fraud guard

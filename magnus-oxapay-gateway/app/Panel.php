@@ -168,6 +168,7 @@ final class Panel
             'percent' => $percent($r['percent']),
             'friend_percent' => $percent($r['friend_percent']),
             'min' => $this->app->payments()->money($r['min_amount']),
+            'rules' => $referrals->rules(),
         ];
     }
 

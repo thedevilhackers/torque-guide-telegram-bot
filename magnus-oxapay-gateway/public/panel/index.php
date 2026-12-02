@@ -126,7 +126,7 @@ $presets = array_values(array_filter(array_map('floatval', (array) $pay['presets
     return $v >= (float) $pay['min_amount'] && $v <= (float) $pay['max_amount'];
 }));
 $coins = array_slice(array_map('strval', (array) ($pay['coins'] ?? [])), 0, 6);
-$loginUrl = (string) (($app->config['panel']['login_url'] ?? '') ?: $app->db()->kvGet('panel:login_url'));
+$loginUrl = $app->panelLoginUrl();
 ?><!doctype html>
 <html lang="en">
 <head>
@@ -232,8 +232,9 @@ $loginUrl = (string) (($app->config['panel']['login_url'] ?? '') ?: $app->db()->
                         <h2>🎁 Invite friends</h2>
                         <span class="badge ok"><?= $e(number_format($ref['earned'], 2)) ?> earned</span>
                     </div>
-                    <p class="muted">When a friend tops up <?= $e($ref['min']) ?> or more for the first time, you get <b><?= $e($ref['percent']) ?></b> of it as
-                        credit and they get <b><?= $e($ref['friend_percent']) ?></b> extra.</p>
+                    <?php foreach ($ref['rules'] as $rule): ?>
+                        <p class="muted"><?= $rule /* built and escaped by Referrals::rules() */ ?></p>
+                    <?php endforeach; ?>
                     <div class="copy">
                         <input id="ref-link" value="<?= $e($ref['web']) ?>" readonly aria-label="Your invite link">
                         <button class="btn" type="button" id="ref-copy" data-copy="ref-link">Copy</button>

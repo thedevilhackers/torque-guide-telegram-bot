@@ -62,6 +62,8 @@ final class Settings
         'ref_enabled' => ['referral', 'enabled'],
         'ref_percent' => ['referral', 'percent'],
         'ref_friend_percent' => ['referral', 'friend_percent'],
+        'ref_milestone_amount' => ['referral', 'milestone_amount'],
+        'ref_milestone_bonus' => ['referral', 'milestone_bonus'],
     ];
 
     /** Settings stored as text (the others are numbers). */
@@ -179,6 +181,16 @@ final class Settings
             $text = trim(rtrim(trim($value), '%'));
             if (!preg_match('/^\d{1,3}(\.\d{1,2})?$/', $text) || (float) $text > 100) {
                 throw new UserError('invalid_value', 'Send a percentage from 0 to 100, such as 5.');
+            }
+            return number_format((float) $text, 2, '.', '');
+        }
+        if ($name === 'ref_milestone_amount' || $name === 'ref_milestone_bonus') {
+            $text = str_replace(',', '.', trim(ltrim(trim($value), '€$£')));
+            if (in_array(strtolower($text), ['off', 'none', '-'], true)) {
+                return '0';
+            }
+            if (!preg_match('/^\d{1,6}(\.\d{1,2})?$/', $text)) {
+                throw new UserError('invalid_value', 'Send an amount such as ' . ($name === 'ref_milestone_amount' ? '100' : '15') . ', or 0 to turn it off.');
             }
             return number_format((float) $text, 2, '.', '');
         }
