@@ -2295,6 +2295,93 @@ test('telegram: unexpected errors reply politely instead of crashing', function 
     check(strpos(end($last)['text'], 'unavailable') !== false, 'friendly message');
 });
 
+test('webrtc: codecs a browser cannot use get alaw and ulaw', function () {
+    same('g729,alaw,ulaw', \Gateway\AdminTools::browserCodecs('g729'));
+    same('g729,gsm,alaw,ulaw', \Gateway\AdminTools::browserCodecs(' G729, gsm '));
+    same(null, \Gateway\AdminTools::browserCodecs('g729,ulaw'));
+    same(null, \Gateway\AdminTools::browserCodecs('opus'));
+    same(null, \Gateway\AdminTools::browserCodecs('all'));
+    same(null, \Gateway\AdminTools::browserCodecs(''), 'default codecs left alone');
+    same(null, \Gateway\AdminTools::webrtcOn(['name' => 'x']), 'no setting before MagnusBilling 8');
+    same(true, \Gateway\AdminTools::webrtcOn(['webrtc' => 'yes']));
+});
+
+test('webrtc: admin enables it from the account card, customer is told, then disables it', function () {
+    [$app, $fake] = makeApp(['telegram' => ['admin_chat_ids' => [999, 1000]], 'panel' => ['login_url' => 'https://www.carrier.test/panel/']]);
+    linkChat($app, $fake, 555, '100234');
+    $card = tgTap($app, $fake, 999, 'adm:account:100234');
+    $ask = tgTap($app, $fake, 999, findButton($card, 'Enable WebRTC'));
+    check(strpos($ask['text'], 'Enable WebRTC for SIP <code>100234</code>') !== false, 'asks to confirm');
+    check(strpos($ask['text'], 'their calls fail') !== false, 'warns about SIP apps');
+    check(strpos($ask['text'], 'alaw and ulaw will be added') !== false, 'g729-only line gets browser codecs');
+    same('no', $fake->sips[23]['webrtc'], 'nothing changed before confirming');
+
+    $done = tgTap($app, $fake, 999, findButton($ask, 'Confirm'));
+    same('yes', $fake->sips[23]['webrtc']);
+    same('g729,alaw,ulaw', $fake->sips[23]['allow']);
+    check(strpos($done['text'], 'WebRTC is <b>on</b>') !== false && strpos($done['text'], 'told on Telegram') !== false, 'admin reply');
+    $customer = messagesTo($fake, '555');
+    $notice = end($customer);
+    check(strpos($notice['text'], 'Browser calling is on') !== false && strpos($notice['text'], 'Webphone') !== false, 'customer told how');
+    same('https://www.carrier.test/panel/', $notice['reply_markup']['inline_keyboard'][0][0]['url'] ?? null, 'panel button');
+    $other = messagesTo($fake, '1000');
+    check(strpos(end($other)['text'], 'turned WebRTC on for SIP') !== false, 'other admins informed');
+    same(1, count(array_filter($fake->magnusCalls, function ($c) { return $c['module'] === 'sip' && $c['action'] === 'save'; })));
+
+    $sip = tgSay($app, $fake, 999, '/sip 100234');
+    check(strpos($sip['text'], '🌐 WebRTC') !== false, '/sip shows it');
+    findButton($sip, 'Disable WebRTC');
+    $already = tgSay($app, $fake, 999, '/webrtc 100234 on');
+    check(strpos($already['text'], 'already <b>on</b>') !== false, 'already on');
+
+    $ask = tgSay($app, $fake, 999, '/webrtc 100234 off');
+    check(strpos($ask['text'], 'Disable WebRTC') !== false && strpos($ask['text'], 'alaw and ulaw') === false, 'asks to disable');
+    tgTap($app, $fake, 999, findButton($ask, 'Confirm'));
+    same('no', $fake->sips[23]['webrtc']);
+    same('g729,alaw,ulaw', $fake->sips[23]['allow'], 'codecs kept');
+    $customer = messagesTo($fake, '555');
+    check(strpos(end($customer)['text'], 'Browser calling is off') !== false, 'customer told it is off');
+});
+
+test('webrtc: panel button, several lines, old MagnusBilling, silent refusal, view-only admins', function () {
+    [$app, $fake] = makeApp(['telegram' => ['viewer_chat_ids' => [888]]]);
+    $fake->sips[21]['name'] = 'alice-desk'; // "alice" is then only the account, with two lines
+    $panel = tgSay($app, $fake, 999, '/admin');
+    $ask = tgTap($app, $fake, 999, findButton($panel, 'WebRTC'));
+    check(strpos($ask['text'], 'SIP username') !== false, 'panel asks for a name');
+    $list = tgSay($app, $fake, 999, 'alice');
+    check(strpos($list['text'], 'alice2') !== false && strpos($list['text'], '<b>off</b>') !== false, 'both lines listed');
+    $confirm = tgTap($app, $fake, 999, findButton($list, 'Enable WebRTC for alice2'));
+    check(strpos($confirm['text'], 'alaw and ulaw') === false, 'line with alaw keeps its codecs');
+    $done = tgTap($app, $fake, 999, findButton($confirm, 'Confirm'));
+    same('yes', $fake->sips[22]['webrtc']);
+    same('no', $fake->sips[21]['webrtc'], 'only the chosen line');
+    same('g729,alaw', $fake->sips[22]['allow']);
+    check(strpos($done['text'], 'no linked Telegram') !== false, 'admin told to inform the customer');
+
+    $several = tgSay($app, $fake, 999, '/webrtc alice on');
+    check(strpos($several['text'], 'alice2') !== false && strpos($several['text'], 'Confirm') === false, 'several lines: pick one');
+
+    $fake->ignoreWebrtc = true;
+    $ask = tgSay($app, $fake, 999, '/webrtc 100234 on');
+    $failed = tgTap($app, $fake, 999, findButton($ask, 'Confirm'));
+    check(strpos($failed['text'], 'did not save the WebRTC setting') !== false, 'silent refusal reported');
+    $fake->ignoreWebrtc = false;
+
+    unset($fake->sips[23]['webrtc']);
+    $old = tgSay($app, $fake, 999, '/webrtc 100234 on');
+    check(strpos($old['text'], 'MagnusBilling 8') !== false, 'older MagnusBilling explained');
+    $card = tgTap($app, $fake, 999, 'adm:account:100234');
+    $labels = json_encode($card['reply_markup']['inline_keyboard']);
+    check(strpos($labels, 'WebRTC') === false, 'no button without the setting');
+
+    $view = tgTap($app, $fake, 888, 'adm:webrtc:alice-desk');
+    check(strpos($view['text'] ?? '', 'Enable WebRTC') === false, 'view-only admin cannot change it');
+    same('no', $fake->sips[21]['webrtc']);
+    $usage = tgSay($app, $fake, 999, '/webrtc 100234 maybe');
+    check(strpos($usage['text'], 'Usage') !== false, 'usage for an unknown mode');
+});
+
 // ------------------------------------------------------------------ run
 
 foreach ($tests as $name => $fn) {

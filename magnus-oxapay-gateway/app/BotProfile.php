@@ -51,6 +51,7 @@ final class BotProfile
         'addcredit' => ['Add credit: /addcredit username amount', false],
         'removecredit' => ['Remove credit: /removecredit username amount', false],
         'callerid' => ['Change caller ID: /callerid sip number', false],
+        'webrtc' => ['Browser calling (WebRTC): /webrtc sip on|off', false],
         'retry' => ['Re-check and credit an order: /retry id', false],
         'markpaid' => ['Credit an order by hand: /markpaid id', false],
         'report' => ['Send the daily report now', false],

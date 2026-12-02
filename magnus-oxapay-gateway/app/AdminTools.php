@@ -6,7 +6,7 @@ namespace Gateway;
 
 /**
  * MagnusBilling admin operations used by the Telegram admin commands:
- * look up SIP accounts, change their caller ID, add or remove credit, and credit an order by hand.
+ * look up SIP accounts, change their caller ID, turn WebRTC on or off, add or remove credit, and credit an order by hand.
  * Every change is written to the gateway log with the admin who made it.
  */
 final class AdminTools
@@ -90,6 +90,90 @@ final class AdminTools
         ]);
 
         return ['sip' => $updated, 'slow' => $slow];
+    }
+
+    /** Codecs a browser can use with MagnusBilling's Webphone ("all" includes them). */
+    private const BROWSER_CODECS = ['opus', 'alaw', 'ulaw', 'g722', 'all'];
+
+    public const WEBRTC_UNSUPPORTED = 'This MagnusBilling has no WebRTC setting on SIP accounts. It comes with MagnusBilling 8 (SIP Users → WebRTC).';
+
+    /**
+     * The WebRTC (browser calling) setting of a SIP account, or null when this MagnusBilling has none.
+     *
+     * @param array<string,mixed> $sip
+     */
+    public static function webrtcOn(array $sip): ?bool
+    {
+        if (!array_key_exists('webrtc', $sip)) {
+            return null;
+        }
+
+        return strtolower(trim((string) $sip['webrtc'])) === 'yes';
+    }
+
+    /**
+     * The codec list with alaw and ulaw added when none of the codecs works in a browser (e.g. only g729),
+     * or null when it needs no change. An empty list means MagnusBilling's default codecs: left alone.
+     */
+    public static function browserCodecs(string $allow): ?string
+    {
+        $codecs = array_values(array_unique(array_filter(array_map('trim', explode(',', strtolower($allow))), 'strlen')));
+        if ($codecs === [] || array_intersect($codecs, self::BROWSER_CODECS) !== []) {
+            return null;
+        }
+
+        return implode(',', array_merge($codecs, ['alaw', 'ulaw']));
+    }
+
+    /**
+     * Turns WebRTC on or off for a SIP account (MagnusBilling 8 then rewrites its Asterisk settings). Turning it on
+     * also adds alaw/ulaw when the account has no codec a browser can use.
+     *
+     * @param array<string,mixed> $sip
+     * @return array{sip:array<string,mixed>, codecs:?string, slow:bool} codecs: the new codec list, if it changed
+     */
+    public function setWebrtc(array $sip, bool $on, string $actor): array
+    {
+        if (self::webrtcOn($sip) === null) {
+            throw new UserError('webrtc_unsupported', self::WEBRTC_UNSUPPORTED);
+        }
+        $fields = ['webrtc' => $on ? 'yes' : 'no'];
+        $codecs = $on ? self::browserCodecs((string) ($sip['allow'] ?? '')) : null;
+        if ($codecs !== null) {
+            $fields['allow'] = $codecs;
+        }
+        $magnus = $this->app->magnus();
+        $slow = false;
+
+        try {
+            $magnus->updateRecord('sip', (int) $sip['id'], $fields);
+        } catch (\Throwable $e) {
+            // The reply may be lost or late although the change was saved: check before reporting an error.
+            $check = null;
+            try {
+                $check = $magnus->findSip((string) $sip['name']);
+            } catch (\Throwable $ignored) {
+            }
+            if ($check === null || self::webrtcOn($check) !== $on) {
+                throw $this->billingError($e);
+            }
+            $slow = true;
+        }
+
+        try {
+            $updated = $magnus->findSip((string) $sip['name']);
+        } catch (\Throwable $e) {
+            $updated = null;
+        }
+        if ($updated !== null && self::webrtcOn($updated) !== $on) {
+            throw new UserError('webrtc_not_saved', 'MagnusBilling did not save the WebRTC setting of SIP ' . $sip['name']
+                . '. Check it in MagnusBilling → SIP Users.', 502);
+        }
+        $this->app->log('info', 'Admin turned WebRTC ' . ($on ? 'on' : 'off'), [
+            'sip' => $sip['name'], 'codecs' => $codecs, 'admin' => $actor, 'slow_reply' => $slow,
+        ]);
+
+        return ['sip' => $updated ?? array_merge($sip, $fields), 'codecs' => $codecs, 'slow' => $slow];
     }
 
     /**

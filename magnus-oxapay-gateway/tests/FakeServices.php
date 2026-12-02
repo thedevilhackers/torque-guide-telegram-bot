@@ -22,9 +22,12 @@ final class FakeServices
     public $refills = [];
     /** @var array<int,array<string,mixed>> */
     public $sips = [
-        21 => ['id' => 21, 'id_user' => 7, 'name' => 'alice', 'callerid' => '15550001', 'cid_number' => '15550001', 'idUserusername' => 'alice'],
-        22 => ['id' => 22, 'id_user' => 7, 'name' => 'alice2', 'callerid' => '15550002', 'cid_number' => '15550002', 'idUserusername' => 'alice'],
-        23 => ['id' => 23, 'id_user' => 8, 'name' => '100234', 'callerid' => '100234', 'cid_number' => '100234', 'idUserusername' => '100234'],
+        21 => ['id' => 21, 'id_user' => 7, 'name' => 'alice', 'callerid' => '15550001', 'cid_number' => '15550001', 'idUserusername' => 'alice',
+            'webrtc' => 'no', 'allow' => 'g729,alaw'],
+        22 => ['id' => 22, 'id_user' => 7, 'name' => 'alice2', 'callerid' => '15550002', 'cid_number' => '15550002', 'idUserusername' => 'alice',
+            'webrtc' => 'no', 'allow' => 'g729,alaw'],
+        23 => ['id' => 23, 'id_user' => 8, 'name' => '100234', 'callerid' => '100234', 'cid_number' => '100234', 'idUserusername' => '100234',
+            'webrtc' => 'no', 'allow' => 'g729'],
     ];
     /** @var array<int,array<string,mixed>> */
     public $plans = [1 => ['id' => 1, 'name' => 'Standard'], 2 => ['id' => 2, 'name' => 'Premium']];
@@ -66,6 +69,8 @@ final class FakeServices
     public $timeoutBeforeRefill = false;
     /** Simulates a SIP update that is saved but whose reply is lost. */
     public $loseNextSipReply = false;
+    /** MagnusBilling answers "success" to a SIP save but keeps the WebRTC setting as it was. */
+    public $ignoreWebrtc = false;
 
     private $nextTrack = 100000;
 
@@ -241,7 +246,7 @@ final class FakeServices
                 'password' => $password, 'id_plan' => (int) ($post['id_plan'] ?? 1)];
             $sipId = max(array_keys($this->sips)) + 1;
             $this->sips[$sipId] = ['id' => $sipId, 'id_user' => $id, 'name' => $username, 'callerid' => $username,
-                'cid_number' => $username, 'idUserusername' => $username, 'secret' => $password];
+                'cid_number' => $username, 'idUserusername' => $username, 'secret' => $password, 'webrtc' => 'no', 'allow' => 'g729,alaw,ulaw'];
             return self::json(['success' => true, 'data' => $this->users[$id]]);
         }
 
@@ -271,6 +276,13 @@ final class FakeServices
             }
             if (isset($post['secret'])) {
                 $this->sips[(int) $post['id']]['secret'] = $post['secret'];
+            }
+            // Only MagnusBilling 8 has the webrtc column; older versions ignore unknown fields.
+            if (isset($post['webrtc']) && array_key_exists('webrtc', $this->sips[(int) $post['id']]) && !$this->ignoreWebrtc) {
+                $this->sips[(int) $post['id']]['webrtc'] = $post['webrtc'];
+            }
+            if (isset($post['allow'])) {
+                $this->sips[(int) $post['id']]['allow'] = $post['allow'];
             }
             if ($this->loseNextSipReply) {
                 $this->loseNextSipReply = false;

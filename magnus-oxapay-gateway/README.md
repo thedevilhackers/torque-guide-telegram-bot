@@ -42,6 +42,7 @@ Features:
 - **Admin extras**:
   - block or unblock accounts
   - new SIP password
+  - WebRTC on or off per SIP line, so customers can call from the browser
   - change plan
   - live calls
   - recent and failed calls: who called, which country, and why calls failed
@@ -227,6 +228,7 @@ Open `https://www.unitycarrier.com/pay/`, enter a username and an amount, and pa
 | Admin | `/removecredit <username> <amount> [note]` | Removes balance the same way |
 | Admin | `/sip <sip or username>` | Lists SIP accounts with their caller ID |
 | Admin | `/callerid <sip> <number>` | Changes a SIP account's caller ID (digits, optional +). MagnusBilling regenerates its SIP config right away. |
+| Admin | `/webrtc <sip or username> [on\|off]` | Shows or changes WebRTC (browser calling) for SIP lines. See [WebRTC from the bot](#webrtc-browser-calling-from-the-bot). |
 | Admin | `/stats` | Credited totals for today, 7 days and 30 days |
 
 **Admin panel (buttons, no typing):** admins see a **🛠 Admin panel** button in the bot menu (or send `/admin`). It opens these buttons:
@@ -240,6 +242,7 @@ Open `https://www.unitycarrier.com/pay/`, enter a username and an amount, and pa
 | ➕ Add credit / ➖ Remove credit | Asks for the username, then offers amount buttons (5, 10, 25, 50, 100). You can also type an amount with a note, e.g. `25 bank transfer`. |
 | ☎️ SIP accounts / 📞 Caller ID | Asks for a SIP or account username, then for the new caller ID |
 | ✅ Mark an order paid | Lists unpaid orders to tap, or accepts an order ID |
+| 🌐 WebRTC | Asks for a SIP or account username, then shows each line's WebRTC setting with an **Enable** or **Disable** button |
 | ⚙️ Settings | Change the **minimum** and **maximum** top-up and the **currency** (EUR, USD or GBP), or reset to `config.php`. Changes apply to the website and bot immediately. |
 
 Settings changed in Telegram are stored in the gateway's database and take priority over `config.php`. Tap **↩️ Reset to config.php** to go back to the file's values. `php bin/cli.php check` shows the values in use.
@@ -278,7 +281,17 @@ Payment alerts carry buttons too:
 | 📊 Report now | Sends the daily report immediately |
 | ⚙️ Settings | Minimum, maximum, currency, 🪫 low-balance alert threshold (0 = off), 📊 daily report hour (or off), 🏦 bank details (or off) |
 
-**Account card buttons:** ⛔ Block / ✅ Unblock, 🔑 SIP password (type one or generate), 📦 Change plan, 📞 Calls, 🔗 Telegram invite, ✉️ Message.
+**Account card buttons:** ⛔ Block / ✅ Unblock, 🔑 SIP password (type one or generate), 🌐 Enable / Disable WebRTC (next to each line's caller ID), 📦 Change plan, 📞 Calls, 🔗 Telegram invite, ✉️ Message.
+
+#### WebRTC (browser calling) from the bot
+
+MagnusBilling 8 has a **WebRTC** setting on each SIP line. With it on, the customer can call from the browser: in the customer panel, **SIP Users** → select the line → **Webphone**. Admins can turn it on or off from the account card, the **🌐 WebRTC** panel button or `/webrtc 100234 on`. Every change asks for confirmation.
+
+- **SIP apps on that line stop working while it's on.** WebRTC makes Asterisk require encrypted browser audio on the line. Zoiper, MicroSIP and similar apps can still log in, but their calls fail. If a customer wants both, give the browser a separate SIP line (MagnusBilling → SIP Users → Add).
+- **Codecs are fixed if needed.** If the line only has codecs a browser can't use (such as `g729` or `gsm`), turning WebRTC on adds `alaw,ulaw`. Lines that already have `opus`, `alaw`, `ulaw` or `g722` are not changed.
+- **The customer is told.** Linked customers get a Telegram message with how to open the Webphone and an **Open the panel** button. Other admins are told too.
+- **The server must be ready once.** If the Webphone says *Unable to connect to WSS*, run `magnus-webphone/setup.sh` on the server (see `magnus-webphone/README.md`).
+- On MagnusBilling versions without the setting, the bot says so and changes nothing.
 
 **For customers:**
 
@@ -313,7 +326,7 @@ php /var/www/unitycarrier-pay/bin/cli.php report
 
 Admin safety:
 
-- Every change (`/addcredit`, `/removecredit`, `/markpaid`, `/callerid`) first shows a summary with **Confirm** and **Cancel** buttons. The button works once and expires after 5 minutes.
+- Every change (`/addcredit`, `/removecredit`, `/markpaid`, `/callerid`, `/webrtc`) first shows a summary with **Confirm** and **Cancel** buttons. The button works once and expires after 5 minutes.
 - After the change, the bot shows the result, writes it to `data/gateway.log` with the admin's Telegram name, and tells the other admins.
 - Put only **private** chat IDs in `admin_chat_ids`. A group ID would let everyone in that group use these commands.
 - Changing caller IDs needs the **update** permission on the gateway's MagnusBilling API key. The installer grants it when you run it again.

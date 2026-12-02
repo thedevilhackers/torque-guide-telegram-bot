@@ -8,8 +8,8 @@ namespace Gateway;
  * More bot features, kept apart from TelegramBot for readability:
  *
  * Customers: 🆘 support chat, 🏦 bank transfer with receipt, 🎟 promo codes, 📞 call history, low-balance alerts.
- * Admins:    support replies, bank transfer approval, block/unblock, new SIP password, change plan, live calls,
- *            promo code management, daily report, view-only admins.
+ * Admins:    support replies, bank transfer approval, block/unblock, new SIP password, WebRTC on/off, change plan,
+ *            live calls, promo code management, daily report, view-only admins.
  */
 trait BotExtras
 {
@@ -549,6 +549,14 @@ trait BotExtras
                 $this->clearSession($chatId);
                 $this->confirmSipPassword($chatId, $arg, null);
                 return true;
+            case 'webrtc':
+                if ($arg === '') {
+                    $this->setSession($chatId, 'adm_webrtc', []);
+                    $this->say($chatId, '🌐 Send a <b>SIP username</b> or account username to enable or disable WebRTC (browser calling).', $this->cancelKeyboard());
+                    return true;
+                }
+                $this->askWebrtc($chatId, $arg, null);
+                return true;
             case 'plan':
                 $this->askPlan($chatId, $arg);
                 return true;
@@ -1018,6 +1026,10 @@ trait BotExtras
                 $this->clearSession($chatId);
                 $this->confirmSipPassword($chatId, (string) $data['sip'], $text);
                 return true;
+            case 'adm_webrtc':
+                $this->clearSession($chatId);
+                $this->sendWebrtc($chatId, $text);
+                return true;
         }
 
         return false;
@@ -1067,6 +1079,30 @@ trait BotExtras
                     . "</code>\nThe customer must update it on their phone or softphone.");
                 $this->notifyOtherAdmins($chatId, '🔑 ' . self::e($this->actor) . ' set a new SIP password for <code>' . self::e((string) $sip['name']) . '</code>');
                 $this->app->log('info', 'Admin changed a SIP password', ['sip' => $sip['name'], 'admin' => $this->actor]);
+                return true;
+
+            case 'sip_webrtc':
+                $sip = $magnus->findSip((string) $action['sip']);
+                if ($sip === null) {
+                    throw new UserError('not_found', 'SIP account not found any more.');
+                }
+                $on = (bool) $action['on'];
+                $result = $this->app->adminTools()->setWebrtc($sip, $on, $this->actor);
+                $name = self::e((string) $sip['name']);
+                $told = $this->tellWebrtcCustomer($result['sip'], $on);
+                $lines = ['✅ WebRTC is <b>' . ($on ? 'on' : 'off') . '</b> for SIP <code>' . $name . '</code>.'];
+                if ($result['codecs'] !== null) {
+                    $lines[] = 'Codecs are now <code>' . self::e($result['codecs']) . '</code>.';
+                }
+                if ($on) {
+                    $lines[] = $told > 0 ? 'The customer was told on Telegram how to use it.'
+                        : 'The customer has no linked Telegram. Tell them: panel → SIP Users → select the line → Webphone.';
+                    $lines[] = '<i>If the Webphone says it cannot connect to WSS, run magnus-webphone/setup.sh on the server once.</i>';
+                } elseif ($told > 0) {
+                    $lines[] = 'The customer was told on Telegram.';
+                }
+                $this->say($chatId, implode("\n", $lines));
+                $this->notifyOtherAdmins($chatId, '🌐 ' . self::e($this->actor) . ' turned WebRTC ' . ($on ? 'on' : 'off') . ' for SIP <code>' . $name . '</code>');
                 return true;
 
             case 'user_plan':
@@ -1177,6 +1213,131 @@ trait BotExtras
         $this->askConfirm($chatId, '🔑 Set the SIP password of <code>' . self::e($sip) . '</code> to <code>' . self::e($password) . "</code>?\nPhones using the old password stop working until updated.", [
             'type' => 'sip_password', 'sip' => $sip, 'password' => $password,
         ]);
+    }
+
+    // --------------------------------------- admin: browser calling (WebRTC)
+
+    /**
+     * The SIP accounts of a SIP or account username, each with its WebRTC setting and an enable/disable button.
+     */
+    private function sendWebrtc(string $chatId, string $query): void
+    {
+        $query = trim($query);
+        if ($query === '') {
+            $this->say($chatId, 'Usage: <code>/webrtc 100234</code> (SIP username or account username), or <code>/webrtc 100234 on</code> / <code>off</code>');
+            return;
+        }
+        $accounts = $this->app->adminTools()->findSipAccounts($query);
+        if ($accounts === []) {
+            $this->say($chatId, 'No SIP account found for <code>' . self::e($query) . '</code>.');
+            return;
+        }
+        if (AdminTools::webrtcOn($accounts[0]) === null) {
+            $this->say($chatId, self::e(AdminTools::WEBRTC_UNSUPPORTED));
+            return;
+        }
+        $lines = ['🌐 <b>WebRTC (browser calling)</b>', 'With it on, the customer calls from the panel: SIP Users → select the line → Webphone.', ''];
+        $buttons = [];
+        foreach ($accounts as $sip) {
+            $on = AdminTools::webrtcOn($sip) === true;
+            $owner = (string) ($sip['idUserusername'] ?? ($sip['accountcode'] ?? ''));
+            $lines[] = ($on ? '🟢' : '⚪️') . ' SIP <code>' . self::e((string) $sip['name']) . '</code>'
+                . ($owner !== '' && $owner !== (string) $sip['name'] ? ' · account <code>' . self::e($owner) . '</code>' : '')
+                . ': <b>' . ($on ? 'on' : 'off') . '</b>';
+            if (count($buttons) < 8 && strlen((string) $sip['name']) <= 50) {
+                $buttons[] = [self::webrtcButton($sip, count($accounts) > 1)];
+            }
+        }
+        $buttons[] = [['text' => '« Admin panel', 'callback_data' => 'adm:panel']];
+        $this->say($chatId, implode("\n", $lines), ['reply_markup' => ['inline_keyboard' => $buttons]]);
+    }
+
+    /**
+     * "🌐 Enable WebRTC" / "🌐 Disable WebRTC" button for a SIP account (the name is at most 50 characters).
+     *
+     * @param array<string,mixed> $sip
+     * @return array{text:string, callback_data:string}
+     */
+    private static function webrtcButton(array $sip, bool $withName): array
+    {
+        $on = AdminTools::webrtcOn($sip) === true;
+
+        return [
+            'text' => '🌐 ' . ($on ? 'Disable' : 'Enable') . ' WebRTC' . ($withName ? ' for ' . $sip['name'] : ''),
+            'callback_data' => 'adm:webrtc:' . $sip['name'],
+        ];
+    }
+
+    /**
+     * Asks to turn WebRTC on or off for one SIP account. $on null switches it.
+     */
+    private function askWebrtc(string $chatId, string $query, ?bool $on): void
+    {
+        $query = trim($query);
+        if ($query === '') {
+            $this->sendWebrtc($chatId, '');
+            return;
+        }
+        $accounts = $this->app->adminTools()->findSipAccounts($query);
+        if (count($accounts) !== 1) {
+            $this->sendWebrtc($chatId, $query); // not found, or several lines: list them with a button each
+            return;
+        }
+        $sip = $accounts[0];
+        $name = (string) $sip['name'];
+        $state = AdminTools::webrtcOn($sip);
+        if ($state === null) {
+            $this->say($chatId, self::e(AdminTools::WEBRTC_UNSUPPORTED));
+            return;
+        }
+        $on = $on ?? !$state;
+        if ($on === $state) {
+            $this->say($chatId, '🌐 WebRTC is already <b>' . ($on ? 'on' : 'off') . '</b> for SIP <code>' . self::e($name) . '</code>.');
+            return;
+        }
+        if ($on) {
+            $allow = trim((string) ($sip['allow'] ?? ''));
+            $text = '🌐 Enable WebRTC for SIP <code>' . self::e($name) . "</code>?\n"
+                . "The customer can then call from the browser: panel → SIP Users → select the line → Webphone.\n"
+                . '⚠️ While it is on, SIP apps (Zoiper, MicroSIP…) can still log in with this line, but their calls fail. '
+                . 'If the customer also uses a SIP app, give the browser a separate SIP line.'
+                . (AdminTools::browserCodecs($allow) !== null
+                    ? "\nIts codecs (<code>" . self::e($allow) . "</code>) don't work in browsers, so alaw and ulaw will be added." : '');
+        } else {
+            $text = '🌐 Disable WebRTC for SIP <code>' . self::e($name) . "</code>?\nThe Webphone stops working for this line, and SIP apps can call with it again.";
+        }
+        $this->askConfirm($chatId, $text, ['type' => 'sip_webrtc', 'sip' => $name, 'on' => $on]);
+    }
+
+    /**
+     * Tells the customer's linked Telegram chats that browser calling is on or off.
+     *
+     * @param array<string,mixed> $sip
+     * @return int chats told
+     */
+    private function tellWebrtcCustomer(array $sip, bool $on): int
+    {
+        $owner = (string) ($sip['idUserusername'] ?? ($sip['accountcode'] ?? ''));
+        $chats = $owner === '' ? [] : $this->app->customers()->chatsForUsername($owner);
+        $line = '<code>' . self::e((string) $sip['name']) . '</code>';
+        $text = $on
+            ? '🌐 <b>Browser calling is on</b> for your SIP line ' . $line . ".\n"
+                . "Log in to the customer panel, open <b>SIP Users</b>, select the line and tap <b>Webphone</b>. Allow the microphone when your browser asks.\n"
+                . 'While browser calling is on, use this line in the browser only: calls from SIP apps with it will not go through.'
+            : '🌐 Browser calling is off for your SIP line ' . $line . '. You can use it in your SIP app again.';
+        $url = $this->app->panelLoginUrl();
+        $extra = $on && preg_match('#^https://#i', $url) ? ['reply_markup' => ['inline_keyboard' => [[['text' => '🌐 Open the panel', 'url' => $url]]]]] : [];
+        $told = 0;
+        foreach ($chats as $chat) {
+            try {
+                $this->say($chat, $text, $extra);
+                $told++;
+            } catch (\Throwable $e) {
+                $this->app->log('warning', 'WebRTC notice not sent', ['chat' => $chat, 'error' => $e->getMessage()]);
+            }
+        }
+
+        return $told;
     }
 
     private function askPlan(string $chatId, string $username): void

@@ -10,7 +10,7 @@ namespace Gateway;
  * Customer:  /start  /topup [username] [amount]  /status <order>  /myorders  /cancel  /id  /help
  *            menu buttons, deep links t.me/<bot>?start=u_<username> (top up) and ?start=o_<order> (follow an order)
  * Admin:     /recent  /find <username>  /order <id>  /retry <id>  /balance <username>  /stats
- *            /sip <sip|username>  /callerid <sip> <number>  /addcredit <username> <amount> [note]
+ *            /sip <sip|username>  /callerid <sip> <number>  /webrtc <sip> [on|off]  /addcredit <username> <amount> [note]
  *            /removecredit <username> <amount> [note]  /markpaid <order>
  * Admins also get a "🛠 Admin panel" button that does all of the above with buttons and guided questions.
  * Every admin change asks for confirmation, is logged, and is announced to the other admins.
@@ -293,6 +293,17 @@ final class TelegramBot
                     return;
                 case '/callerid':
                     $this->askCallerIdChange($chatId, (string) ($args[0] ?? ''), implode('', array_slice($args, 1)));
+                    return;
+                case '/webrtc':
+                    $mode = strtolower((string) ($args[1] ?? ''));
+                    $modes = ['on' => true, 'enable' => true, 'yes' => true, 'off' => false, 'disable' => false, 'no' => false];
+                    if ($mode === '') {
+                        $this->sendWebrtc($chatId, (string) ($args[0] ?? ''));
+                    } elseif (isset($modes[$mode])) {
+                        $this->askWebrtc($chatId, (string) ($args[0] ?? ''), $modes[$mode]);
+                    } else {
+                        $this->sendWebrtc($chatId, '');
+                    }
                     return;
                 case '/addcredit':
                 case '/removecredit':
@@ -633,6 +644,7 @@ final class TelegramBot
             $lines[] = '/balance &lt;username&gt;';
             $lines[] = '/addcredit &lt;username&gt; &lt;amount&gt; [note] · /removecredit …';
             $lines[] = '/sip &lt;sip or username&gt; · /callerid &lt;sip&gt; &lt;number&gt;';
+            $lines[] = '/webrtc &lt;sip&gt; on|off: browser calling (Webphone)';
         }
 
         $linked = $this->app->customers()->linkedUsername($chatId);
@@ -805,7 +817,11 @@ final class TelegramBot
         }
         foreach (array_slice($sips, 0, 3) as $sip) {
             if (strlen((string) $sip['name']) <= 50) {
-                $keyboard[] = [['text' => '📞 Caller ID of ' . $sip['name'], 'callback_data' => 'adm:cid:' . $sip['name']]];
+                $row = [['text' => '📞 Caller ID of ' . $sip['name'], 'callback_data' => 'adm:cid:' . $sip['name']]];
+                if (AdminTools::webrtcOn($sip) !== null) {
+                    $row[] = self::webrtcButton($sip, false);
+                }
+                $keyboard[] = $row;
             }
         }
         if (strlen($name) <= 50) {
@@ -893,7 +909,11 @@ final class TelegramBot
         foreach ($accounts as $sip) {
             $lines[] = self::sipLine($sip);
             if (count($buttons) < 8 && strlen((string) $sip['name']) <= 50) {
-                $buttons[] = [['text' => '📞 Change caller ID of ' . $sip['name'], 'callback_data' => 'adm:cid:' . $sip['name']]];
+                $row = [['text' => '📞 Change caller ID of ' . $sip['name'], 'callback_data' => 'adm:cid:' . $sip['name']]];
+                if (AdminTools::webrtcOn($sip) !== null) {
+                    $row[] = self::webrtcButton($sip, false);
+                }
+                $buttons[] = $row;
             }
         }
         $this->say($chatId, implode("\n", $lines), $buttons === [] ? [] : ['reply_markup' => ['inline_keyboard' => $buttons]]);
@@ -1007,7 +1027,7 @@ final class TelegramBot
 
         $action = (array) $data['action'];
         $tools = $this->app->adminTools();
-        if (in_array($action['type'] ?? '', ['callerid', 'credit', 'markpaid', 'create_user', 'user_active', 'sip_password', 'user_plan', 'bank_approve'], true)) {
+        if (in_array($action['type'] ?? '', ['callerid', 'credit', 'markpaid', 'create_user', 'user_active', 'sip_password', 'sip_webrtc', 'user_plan', 'bank_approve'], true)) {
             $this->say($chatId, '⏳ Saving in MagnusBilling…');
         }
         $slowNote = "\n<i>MagnusBilling took a while to answer. That is usually its customer email step: check Settings → SMTP in MagnusBilling.</i>";
@@ -1142,7 +1162,7 @@ final class TelegramBot
                 [['text' => '👤 Account', 'callback_data' => 'adm:account'], ['text' => '🔍 Find orders', 'callback_data' => 'adm:find']],
                 [['text' => '➕ Add credit', 'callback_data' => 'adm:add'], ['text' => '➖ Remove credit', 'callback_data' => 'adm:remove']],
                 [['text' => '☎️ SIP accounts', 'callback_data' => 'adm:sip'], ['text' => '📞 Caller ID', 'callback_data' => 'adm:cid']],
-                [['text' => '✅ Mark an order paid', 'callback_data' => 'adm:markpaid']],
+                [['text' => '✅ Mark an order paid', 'callback_data' => 'adm:markpaid'], ['text' => '🌐 WebRTC', 'callback_data' => 'adm:webrtc']],
                 [['text' => '👥 Customers', 'callback_data' => 'adm:cust'], ['text' => '📣 Send message', 'callback_data' => 'adm:notify']],
                 [['text' => '📞 Live calls', 'callback_data' => 'adm:live'], ['text' => '🎟 Promo codes', 'callback_data' => 'adm:promos']],
                 [['text' => '📜 Recent calls', 'callback_data' => 'adm:cdr'], ['text' => '❌ Failed calls', 'callback_data' => 'adm:cdrf']],
@@ -1898,7 +1918,8 @@ final class TelegramBot
 
         return 'SIP <code>' . self::e((string) ($sip['name'] ?? '')) . '</code>'
             . ($owner !== '' ? ' · account <code>' . self::e($owner) . '</code>' : '')
-            . ' · caller ID <code>' . self::e((string) ($sip['callerid'] ?? '-')) . '</code>';
+            . ' · caller ID <code>' . self::e((string) ($sip['callerid'] ?? '-')) . '</code>'
+            . (AdminTools::webrtcOn($sip) === true ? ' · 🌐 WebRTC' : '');
     }
 
     /**
