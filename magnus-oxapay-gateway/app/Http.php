@@ -74,7 +74,9 @@ final class Http
         }
         $post = [];
         foreach ($fields as $name => $value) {
-            $post[$name] = is_array($value) ? new \CURLFile((string) $value['file'], 'application/octet-stream', basename((string) $value['file'])) : (string) $value;
+            $post[$name] = is_array($value)
+                ? new \CURLFile((string) $value['file'], (string) ($value['type'] ?? 'application/octet-stream'), (string) ($value['name'] ?? basename((string) $value['file'])))
+                : (string) $value;
         }
         $ch = curl_init($url);
         curl_setopt_array($ch, [

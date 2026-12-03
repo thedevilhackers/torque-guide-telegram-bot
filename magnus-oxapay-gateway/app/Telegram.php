@@ -39,17 +39,33 @@ final class Telegram
     }
 
     /**
-     * Sends a file (up to 50 MB, Telegram's limit for bots).
+     * Sends a file (up to 50 MB, Telegram's limit for bots). $name is the file name shown in the chat.
      */
-    public function sendDocument($chatId, string $path, string $caption = ''): void
+    public function sendDocument($chatId, string $path, string $caption = '', string $name = ''): void
     {
-        $response = Http::upload(
-            'https://api.telegram.org/bot' . $this->token . '/sendDocument',
-            ['chat_id' => (string) $chatId, 'document' => ['file' => $path], 'caption' => $caption, 'parse_mode' => 'HTML']
-        );
+        $file = ['file' => $path] + ($name !== '' ? ['name' => $name] : []);
+        $this->upload('sendDocument', ['chat_id' => (string) $chatId, 'document' => $file, 'caption' => $caption, 'parse_mode' => 'HTML']);
+    }
+
+    /**
+     * Sends an MP3 that plays inside Telegram (up to 50 MB).
+     */
+    public function sendAudio($chatId, string $path, string $caption = '', string $name = '', string $title = ''): void
+    {
+        $file = ['file' => $path, 'type' => 'audio/mpeg'] + ($name !== '' ? ['name' => $name] : []);
+        $this->upload('sendAudio', ['chat_id' => (string) $chatId, 'audio' => $file, 'caption' => $caption, 'parse_mode' => 'HTML']
+            + ($title !== '' ? ['title' => $title] : []));
+    }
+
+    /**
+     * @param array<string,mixed> $fields
+     */
+    private function upload(string $method, array $fields): void
+    {
+        $response = Http::upload('https://api.telegram.org/bot' . $this->token . '/' . $method, $fields);
         $json = json_decode($response['body'], true);
         if (!is_array($json) || empty($json['ok'])) {
-            throw new \RuntimeException('Telegram sendDocument failed: ' . (is_array($json) ? (string) ($json['description'] ?? 'unknown error') : 'invalid response'));
+            throw new \RuntimeException('Telegram ' . $method . ' failed: ' . (is_array($json) ? (string) ($json['description'] ?? 'unknown error') : 'invalid response'));
         }
     }
 

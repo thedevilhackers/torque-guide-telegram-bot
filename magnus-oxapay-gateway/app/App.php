@@ -302,6 +302,11 @@ final class App
         return new CallLog($this);
     }
 
+    public function recordings(): Recordings
+    {
+        return new Recordings($this);
+    }
+
     /**
      * Public URL of the public/ folder without a trailing slash.
      */

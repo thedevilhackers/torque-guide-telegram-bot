@@ -113,6 +113,20 @@ final class Customers
         return $name !== '' ? $name : null;
     }
 
+    /**
+     * Whether an admin turned on detailed call records (answered and failed calls, recordings) in this customer's bot.
+     */
+    public function cdrAccess(string $magnusUsername): bool
+    {
+        return $this->app->db()->kvGet('cdr_access:' . strtolower(trim($magnusUsername))) === '1';
+    }
+
+    public function setCdrAccess(string $magnusUsername, bool $on, string $actor): void
+    {
+        $this->app->db()->kvSet('cdr_access:' . strtolower(trim($magnusUsername)), $on ? '1' : null);
+        $this->app->log('info', 'Admin turned customer call records ' . ($on ? 'on' : 'off'), ['user' => $magnusUsername, 'admin' => $actor]);
+    }
+
     public function unlink(string $chatId): void
     {
         $this->app->db()->run('UPDATE ' . $this->t('tg_users') . ' SET magnus_username = NULL, linked_at = NULL WHERE chat_id = ?', [$chatId]);

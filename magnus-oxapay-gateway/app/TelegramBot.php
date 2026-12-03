@@ -10,7 +10,8 @@ namespace Gateway;
  * Customer:  /start  /topup [username] [amount]  /status <order>  /myorders  /cancel  /id  /help
  *            menu buttons, deep links t.me/<bot>?start=u_<username> (top up) and ?start=o_<order> (follow an order)
  * Admin:     /recent  /find <username>  /order <id>  /retry <id>  /balance <username>  /stats
- *            /sip <sip|username>  /callerid <sip> <number>  /webrtc <sip> [on|off]  /addcredit <username> <amount> [note]
+ *            /sip <sip|username>  /callerid <sip> <number>  /webrtc <sip> [on|off]  /recording|/cdr <username> [on|off]
+ *            /addcredit <username> <amount> [note]
  *            /removecredit <username> <amount> [note]  /markpaid <order>
  * Admins also get a "🛠 Admin panel" button that does all of the above with buttons and guided questions.
  * Every admin change asks for confirmation, is logged, and is announced to the other admins.
@@ -294,6 +295,18 @@ final class TelegramBot
                 case '/callerid':
                     $this->askCallerIdChange($chatId, (string) ($args[0] ?? ''), implode('', array_slice($args, 1)));
                     return;
+                case '/recording':
+                case '/cdr':
+                    $mode = strtolower((string) ($args[1] ?? ''));
+                    $modes = ['on' => true, 'enable' => true, 'yes' => true, 'off' => false, 'disable' => false, 'no' => false];
+                    if ($mode === '' || !isset($modes[$mode])) {
+                        $this->sendRecordingStatus($chatId, $mode === '' ? (string) ($args[0] ?? '') : '');
+                    } elseif ($command === '/recording') {
+                        $this->askRecording($chatId, (string) ($args[0] ?? ''), $modes[$mode]);
+                    } else {
+                        $this->askCdrAccess($chatId, (string) ($args[0] ?? ''), $modes[$mode]);
+                    }
+                    return;
                 case '/webrtc':
                     $mode = strtolower((string) ($args[1] ?? ''));
                     $modes = ['on' => true, 'enable' => true, 'yes' => true, 'off' => false, 'disable' => false, 'no' => false];
@@ -446,10 +459,15 @@ final class TelegramBot
         }
 
         if ($data === 'calls') {
-            $linked = $this->app->customers()->linkedUsername($chatId);
-            if ($linked !== null) {
-                $this->sendCalls($chatId, $linked, false);
-            }
+            $this->sendMyCalls($chatId, false, 0);
+            return;
+        }
+        if (preg_match('/^mc:([af]):(\d{1,18})$/', $data, $m)) {
+            $this->sendMyCalls($chatId, $m[1] === 'f', (int) $m[2]);
+            return;
+        }
+        if (preg_match('/^mr:(\d{1,18})$/', $data, $m)) {
+            $this->sendMyRecording($chatId, (int) $m[1]);
             return;
         }
 
@@ -645,6 +663,7 @@ final class TelegramBot
             $lines[] = '/addcredit &lt;username&gt; &lt;amount&gt; [note] · /removecredit …';
             $lines[] = '/sip &lt;sip or username&gt; · /callerid &lt;sip&gt; &lt;number&gt;';
             $lines[] = '/webrtc &lt;sip&gt; on|off: browser calling (Webphone)';
+            $lines[] = '/recording &lt;username&gt; on|off · /cdr &lt;username&gt; on|off: call recording, call records in their bot';
         }
 
         $linked = $this->app->customers()->linkedUsername($chatId);
@@ -799,6 +818,12 @@ final class TelegramBot
         foreach (array_slice($sips, 0, 5) as $sip) {
             $lines[] = self::sipLine($sip);
         }
+        $recording = AdminTools::recordingState($sips);
+        $cdr = $this->app->customers()->cdrAccess($name);
+        if ($recording !== null) {
+            $lines[] = '🎙 Recording: ' . self::recordingText($recording);
+        }
+        $lines[] = '📜 Call records in bot: ' . ($cdr ? '<b>on</b>' : 'off');
         $orders = $payments->ordersForUsername($name, 3);
         if ($orders !== []) {
             $lines[] = '';
@@ -834,6 +859,7 @@ final class TelegramBot
                 $active === 0 ? ['text' => '✅ Unblock', 'callback_data' => 'adm:unblock:' . $name] : ['text' => '⛔ Block', 'callback_data' => 'adm:block:' . $name],
                 ['text' => '🔑 SIP password', 'callback_data' => 'adm:sippw:' . $name],
             ];
+            $keyboard[] = self::recordingButtons($name, $recording, $cdr);
             $keyboard[] = [['text' => '📦 Change plan', 'callback_data' => 'adm:plan:' . $name], ['text' => '📞 Calls', 'callback_data' => 'adm:calls:' . $name]];
             $keyboard[] = [['text' => '🔍 All orders', 'callback_data' => 'adm:findu:' . $name], ['text' => '« Admin panel', 'callback_data' => 'adm:panel']];
         }
@@ -1027,7 +1053,7 @@ final class TelegramBot
 
         $action = (array) $data['action'];
         $tools = $this->app->adminTools();
-        if (in_array($action['type'] ?? '', ['callerid', 'credit', 'markpaid', 'create_user', 'user_active', 'sip_password', 'sip_webrtc', 'user_plan', 'bank_approve'], true)) {
+        if (in_array($action['type'] ?? '', ['callerid', 'credit', 'markpaid', 'create_user', 'user_active', 'sip_password', 'sip_webrtc', 'user_recording', 'user_plan', 'bank_approve'], true)) {
             $this->say($chatId, '⏳ Saving in MagnusBilling…');
         }
         $slowNote = "\n<i>MagnusBilling took a while to answer. That is usually its customer email step: check Settings → SMTP in MagnusBilling.</i>";
@@ -1167,7 +1193,7 @@ final class TelegramBot
                 [['text' => '📞 Live calls', 'callback_data' => 'adm:live'], ['text' => '🎟 Promo codes', 'callback_data' => 'adm:promos']],
                 [['text' => '📜 Recent calls', 'callback_data' => 'adm:cdr'], ['text' => '❌ Failed calls', 'callback_data' => 'adm:cdrf']],
                 [['text' => '🏦 Bank transfers', 'callback_data' => 'adm:banks'], ['text' => '📊 Report now', 'callback_data' => 'adm:reportnow']],
-                [['text' => '⚙️ Settings', 'callback_data' => 'adm:settings']],
+                [['text' => '🎙 Recording & CDR', 'callback_data' => 'adm:recst'], ['text' => '⚙️ Settings', 'callback_data' => 'adm:settings']],
             ]]]
         );
     }

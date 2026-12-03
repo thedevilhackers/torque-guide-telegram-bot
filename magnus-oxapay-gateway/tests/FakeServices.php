@@ -15,19 +15,19 @@ final class FakeServices
 
     /** @var array<int,array<string,mixed>> */
     public $users = [
-        7 => ['id' => 7, 'username' => 'alice', 'credit' => 1.5],
-        8 => ['id' => 8, 'username' => '100234', 'credit' => 0],
+        7 => ['id' => 7, 'username' => 'alice', 'credit' => 1.5, 'mix_monitor_format' => 'gsm'],
+        8 => ['id' => 8, 'username' => '100234', 'credit' => 0, 'mix_monitor_format' => 'gsm'],
     ];
     /** @var array<int,array<string,mixed>> */
     public $refills = [];
     /** @var array<int,array<string,mixed>> */
     public $sips = [
         21 => ['id' => 21, 'id_user' => 7, 'name' => 'alice', 'callerid' => '15550001', 'cid_number' => '15550001', 'idUserusername' => 'alice',
-            'webrtc' => 'no', 'allow' => 'g729,alaw'],
+            'webrtc' => 'no', 'allow' => 'g729,alaw', 'record_call' => 0],
         22 => ['id' => 22, 'id_user' => 7, 'name' => 'alice2', 'callerid' => '15550002', 'cid_number' => '15550002', 'idUserusername' => 'alice',
-            'webrtc' => 'no', 'allow' => 'g729,alaw'],
+            'webrtc' => 'no', 'allow' => 'g729,alaw', 'record_call' => 0],
         23 => ['id' => 23, 'id_user' => 8, 'name' => '100234', 'callerid' => '100234', 'cid_number' => '100234', 'idUserusername' => '100234',
-            'webrtc' => 'no', 'allow' => 'g729'],
+            'webrtc' => 'no', 'allow' => 'g729', 'record_call' => 0],
     ];
     /** @var array<int,array<string,mixed>> */
     public $plans = [1 => ['id' => 1, 'name' => 'Standard'], 2 => ['id' => 2, 'name' => 'Premium']];
@@ -88,13 +88,20 @@ final class FakeServices
             if ($methodName === 'setMyCommands' && in_array((string) ($params['scope']['chat_id'] ?? ''), $this->unknownChats, true)) {
                 return ['status' => 400, 'body' => json_encode(['ok' => false, 'error_code' => 400, 'description' => 'Bad Request: chat not found'])];
             }
-            if (in_array($methodName, ['sendMessage', 'sendDocument'], true) && in_array((string) ($params['chat_id'] ?? ''), $this->blockedChats, true)) {
+            if (in_array($methodName, ['sendMessage', 'sendDocument', 'sendAudio'], true) && in_array((string) ($params['chat_id'] ?? ''), $this->blockedChats, true)) {
                 return ['status' => 403, 'body' => json_encode(['ok' => false, 'error_code' => 403, 'description' => 'Forbidden: bot was blocked by the user'])];
             }
-            if (in_array($methodName, ['sendMessage', 'sendDocument'], true) && in_array((string) ($params['chat_id'] ?? ''), $this->unknownChats, true)) {
+            if (in_array($methodName, ['sendMessage', 'sendDocument', 'sendAudio'], true) && in_array((string) ($params['chat_id'] ?? ''), $this->unknownChats, true)) {
                 return ['status' => 400, 'body' => json_encode(['ok' => false, 'error_code' => 400, 'description' => 'Bad Request: chat not found'])];
             }
-            $this->telegram[] = ['method' => $methodName, 'params' => json_decode((string) $body, true)];
+            // Uploaded files: note their size and first bytes (temporary files are deleted after sending).
+            foreach ((array) $params as $key => $value) {
+                if (is_array($value) && isset($value['file'])) {
+                    $params[$key]['size'] = (int) @filesize((string) $value['file']);
+                    $params[$key]['head'] = (string) @file_get_contents((string) $value['file'], false, null, 0, 4);
+                }
+            }
+            $this->telegram[] = ['method' => $methodName, 'params' => $params];
             return ['status' => 200, 'body' => json_encode(['ok' => true, 'result' => $methodName === 'getMe' ? ['username' => 'test_bot'] : true])];
         }
         throw new RuntimeException('Unexpected request to ' . $url);
@@ -209,6 +216,9 @@ final class FakeServices
                     $this->users[$id][$field] = (int) $post[$field];
                 }
             }
+            if (isset($post['mix_monitor_format'])) {
+                $this->users[$id]['mix_monitor_format'] = (string) $post['mix_monitor_format'];
+            }
             if (isset($post['password'])) {
                 if ($this->refusePassword) {
                     return self::json(['success' => false, 'errors' => 'You are not allowed to edit this field']);
@@ -246,7 +256,7 @@ final class FakeServices
                 'password' => $password, 'id_plan' => (int) ($post['id_plan'] ?? 1)];
             $sipId = max(array_keys($this->sips)) + 1;
             $this->sips[$sipId] = ['id' => $sipId, 'id_user' => $id, 'name' => $username, 'callerid' => $username,
-                'cid_number' => $username, 'idUserusername' => $username, 'secret' => $password, 'webrtc' => 'no', 'allow' => 'g729,alaw,ulaw'];
+                'cid_number' => $username, 'idUserusername' => $username, 'secret' => $password, 'webrtc' => 'no', 'allow' => 'g729,alaw,ulaw', 'record_call' => 0];
             return self::json(['success' => true, 'data' => $this->users[$id]]);
         }
 
@@ -283,6 +293,9 @@ final class FakeServices
             }
             if (isset($post['allow'])) {
                 $this->sips[(int) $post['id']]['allow'] = $post['allow'];
+            }
+            if (isset($post['record_call'])) {
+                $this->sips[(int) $post['id']]['record_call'] = (int) $post['record_call'];
             }
             if ($this->loseNextSipReply) {
                 $this->loseNextSipReply = false;

@@ -53,7 +53,8 @@ final class CallLog
      * @param int    $before   only calls older than this record id (the next page; 0 for the newest)
      * @return array{found:bool, username:string, calls:list<array<string,mixed>>, more:bool}
      *         found is false when $username is not a customer. Each call: id, time, username, sip, number,
-     *         country (Countries::lookup or null), destination, seconds, cost, trunk, status (failed calls only)
+     *         country (Countries::lookup or null), destination, seconds, cost, trunk, uniqueid (for the recording),
+     *         status (failed calls only)
      */
     public function recent(bool $failed, string $username = '', int $before = 0, int $limit = self::PAGE): array
     {
@@ -100,6 +101,7 @@ final class CallLog
                 'seconds' => (int) ($row['sessiontime'] ?? 0),
                 'cost' => (float) ($row['sessionbill'] ?? 0),
                 'trunk' => trim($trunks[(int) ($row['id_trunk'] ?? 0)] ?? ''),
+                'uniqueid' => trim((string) ($row['uniqueid'] ?? '')),
             ];
             if ($failed) {
                 $call['status'] = self::failure((int) ($row['terminatecauseid'] ?? 0), (int) ($row['hangupcause'] ?? 0));
@@ -108,6 +110,51 @@ final class CallLog
         }
 
         return ['found' => true, 'username' => $username, 'calls' => $calls, 'more' => $more];
+    }
+
+    /**
+     * One answered call by its record id, only if it belongs to $username (when given).
+     *
+     * @return array<string,mixed>|null the call as in recent()
+     */
+    public function answered(int $id, string $username = ''): ?array
+    {
+        if ($id <= 0) {
+            return null;
+        }
+        $pdo = $this->magnus->pdo();
+        $sql = 'SELECT * FROM pkg_cdr WHERE id = ?';
+        $params = [$id];
+        if (trim($username) !== '') {
+            $user = $this->userId($pdo, $username);
+            if ($user === null) {
+                return null;
+            }
+            $sql .= ' AND id_user = ?';
+            $params[] = $user[0];
+        }
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        $row = $stmt->fetch();
+        if (!$row) {
+            return null;
+        }
+        $users = $this->names($pdo, 'SELECT id, username AS name FROM pkg_user', [$row['id_user'] ?? 0]);
+        $destinations = $this->names($pdo, 'SELECT id, destination AS name FROM pkg_prefix', [$row['id_prefix'] ?? 0]);
+        $number = (string) ($row['calledstation'] ?? '');
+
+        return [
+            'id' => (int) $row['id'],
+            'time' => (string) ($row['starttime'] ?? ''),
+            'username' => $users[(int) ($row['id_user'] ?? 0)] ?? '',
+            'sip' => trim((string) ($row['src'] ?? '')),
+            'number' => $number,
+            'country' => Countries::lookup($number),
+            'destination' => trim($destinations[(int) ($row['id_prefix'] ?? 0)] ?? ''),
+            'seconds' => (int) ($row['sessiontime'] ?? 0),
+            'cost' => (float) ($row['sessionbill'] ?? 0),
+            'uniqueid' => trim((string) ($row['uniqueid'] ?? '')),
+        ];
     }
 
     /**

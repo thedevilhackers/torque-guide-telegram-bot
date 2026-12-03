@@ -38,11 +38,12 @@ Features:
   - 🆘 support chat
   - 🏦 bank transfer with receipt approval
   - 🎟 promo codes on the website and in the bot
-  - 📞 call history
+  - 📞 call history, and for customers you choose: every call, failed calls and call recordings to download
 - **Admin extras**:
   - block or unblock accounts
   - new SIP password
   - WebRTC on or off per SIP line, so customers can call from the browser
+  - call recording and detailed call records (CDR) on or off per customer
   - change plan
   - live calls
   - recent and failed calls: who called, which country, and why calls failed
@@ -228,6 +229,8 @@ Open `https://www.unitycarrier.com/pay/`, enter a username and an amount, and pa
 | Admin | `/removecredit <username> <amount> [note]` | Removes balance the same way |
 | Admin | `/sip <sip or username>` | Lists SIP accounts with their caller ID |
 | Admin | `/callerid <sip> <number>` | Changes a SIP account's caller ID (digits, optional +). MagnusBilling regenerates its SIP config right away. |
+| Admin | `/recording <username> [on\|off]` | Shows or changes call recording for all SIP lines of a customer. See [Call recording](#call-recording-and-call-records-per-customer). |
+| Admin | `/cdr <username> [on\|off]` | Shows or changes the detailed call records (with recordings) in that customer's bot |
 | Admin | `/webrtc <sip or username> [on\|off]` | Shows or changes WebRTC (browser calling) for SIP lines. See [WebRTC from the bot](#webrtc-browser-calling-from-the-bot). |
 | Admin | `/stats` | Credited totals for today, 7 days and 30 days |
 
@@ -243,6 +246,7 @@ Open `https://www.unitycarrier.com/pay/`, enter a username and an amount, and pa
 | ☎️ SIP accounts / 📞 Caller ID | Asks for a SIP or account username, then for the new caller ID |
 | ✅ Mark an order paid | Lists unpaid orders to tap, or accepts an order ID |
 | 🌐 WebRTC | Asks for a SIP or account username, then shows each line's WebRTC setting with an **Enable** or **Disable** button |
+| 🎙 Recording & CDR | Asks for a username, then shows whether that customer's calls are recorded and whether their bot shows call records, with a button to switch each |
 | ⚙️ Settings | Change the **minimum** and **maximum** top-up and the **currency** (EUR, USD or GBP), or reset to `config.php`. Changes apply to the website and bot immediately. |
 
 Settings changed in Telegram are stored in the gateway's database and take priority over `config.php`. Tap **↩️ Reset to config.php** to go back to the file's values. `php bin/cli.php check` shows the values in use.
@@ -281,7 +285,7 @@ Payment alerts carry buttons too:
 | 📊 Report now | Sends the daily report immediately |
 | ⚙️ Settings | Minimum, maximum, currency, 🪫 low-balance alert threshold (0 = off), 📊 daily report hour (or off), 🏦 bank details (or off) |
 
-**Account card buttons:** ⛔ Block / ✅ Unblock, 🔑 SIP password (type one or generate), 🌐 Enable / Disable WebRTC (next to each line's caller ID), 📦 Change plan, 📞 Calls, 🔗 Telegram invite, ✉️ Message.
+**Account card buttons:** ⛔ Block / ✅ Unblock, 🔑 SIP password (type one or generate), 🌐 Enable / Disable WebRTC (next to each line's caller ID), 🎙 Enable / Disable recording, 📜 Enable / Disable CDR, 📦 Change plan, 📞 Calls, 🔗 Telegram invite, ✉️ Message.
 
 #### WebRTC (browser calling) from the bot
 
@@ -293,6 +297,20 @@ MagnusBilling 8 has a **WebRTC** setting on each SIP line. With it on, the custo
 - **The server must be ready once.** If the Webphone says *Unable to connect to WSS*, run `magnus-webphone/setup.sh` on the server (see `magnus-webphone/README.md`).
 - On MagnusBilling versions without the setting, the bot says so and changes nothing.
 
+#### Call recording and call records per customer
+
+Both are off for everyone until an admin turns them on for a customer: on the account card (**🎙 Enable recording**, **📜 Enable CDR**), with the **🎙 Recording & CDR** panel button, or with `/recording 100234 on` and `/cdr 100234 on`. Every change asks for confirmation, and the customer is told on Telegram if their Telegram is linked.
+
+- **🎙 Recording** sets MagnusBilling's **Record call** on every SIP line of that customer. Asterisk then saves each call in `/var/spool/asterisk/monitor/<username>/`. Turning it off keeps the recordings made so far.
+- **📜 CDR** changes the customer's **📞 My calls** in the bot. Instead of the short list, they see every answered call page by page, with the country, length and cost, and a ❌ **Failed calls** page that says why calls failed. Recorded calls get a 🎙 number to tap for the recording. Customers only ever see and download their own calls, up to 30 recordings an hour.
+- **Admins** see the 🎙 numbers in `/calls` too, and can tap them to get any recording. View-only admins see which calls are recorded, but can't download recordings or change anything.
+- **Playing the files.** If `ffmpeg` is installed on the server (`apt-get install -y ffmpeg`), the bot sends each recording as a small MP3 that plays inside Telegram. Without it, the bot sends the file as MagnusBilling saved it. In that case, turning recording on also changes the customer's recording format from GSM to WAV, so the files play on phones. WAV takes about 1 MB per call minute.
+- **Size.** Telegram bots can send files up to 50 MB. A longer recording can still be downloaded in the MagnusBilling panel (**CDR** → select the call → **Download REC**).
+- **Disk and backups.** Recordings use disk space on the MagnusBilling server and are **not** in the nightly backup. MagnusBilling can limit the space per customer (Users → Disk space).
+- **The law.** Some countries require telling the other person that a call is recorded. Make sure your customers know when their calls are recorded.
+
+Two optional settings under `magnus` in `config.php`: `recordings_dir` (default `/var/spool/asterisk/monitor`) and `ffmpeg` (path to ffmpeg; `''` never converts; by default `/usr/bin/ffmpeg` is used if it exists).
+
 **For customers:**
 
 - 🆘 **Support**: customers write a message or send a photo or file. Admins get it with a **↩️ Reply** button, and the customer can reply back.
@@ -302,7 +320,7 @@ MagnusBilling 8 has a **WebRTC** setting on each SIP line. With it on, the custo
   3. Admins get the receipt with **Approve** and **Reject** buttons.
   4. Approving credits the account and tells the customer.
 - 🎟 **Promo code**: entered while topping up in the bot, or on the website ("Have a promo code?"). It adds extra credit on top of the bonus tiers.
-- 📞 **My calls**: under 👤 My account, the latest calls with duration and cost.
+- 📞 **My calls**: under 👤 My account, the latest calls with duration and cost. Customers you turn 📜 CDR on for see all their calls, failed calls and the 🎙 recordings to download (see [Call recording](#call-recording-and-call-records-per-customer)).
 - 🔑 **Panel password** (under 👤 My account, or `/password`): customers whose Telegram is linked to their account can get a new customer-panel password, either random or one they type. A typed password is deleted from the chat straight away. Their SIP password and phones aren't changed, and two-step login stays on. There's a limit of 5 changes per account per day, and admins are told each time (never the password). Link `https://t.me/<bot>?start=pw` from your website or login page as "Forgot password?".
 - 🪫 **Low-balance alert**: linked customers get a message with a **Top up now** button when their balance drops below the threshold. It is sent once per drop.
 

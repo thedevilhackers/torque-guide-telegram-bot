@@ -70,6 +70,9 @@ return [
         // Seconds to wait when saving. MagnusBilling emails the customer before it answers a refill,
         // so a slow mail server makes saves slow. Late answers are still detected and not repeated.
         'write_timeout' => 120,
+        // Call recordings the bot can send (🎙 in /calls and in customers' 📞 My calls). Optional:
+        // 'recordings_dir' => '/var/spool/asterisk/monitor',
+        // 'ffmpeg' => '/usr/bin/ffmpeg',          // makes small MP3s; '' sends the files as they are
     ],
 
     // ----------------------------------------------------------------- OxaPay

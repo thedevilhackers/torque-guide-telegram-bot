@@ -2382,6 +2382,226 @@ test('webrtc: panel button, several lines, old MagnusBilling, silent refusal, vi
     check(strpos($usage['text'], 'Usage') !== false, 'usage for an unknown mode');
 });
 
+/** A short silent 8 kHz PCM WAV, like MagnusBilling's "wav" recordings. */
+function pcmWav(string $path, int $samples = 800): void
+{
+    $data = str_repeat(pack('v', 0), $samples);
+    file_put_contents($path, 'RIFF' . pack('V', 36 + strlen($data)) . 'WAVE' . 'fmt ' . pack('VvvVVvv', 16, 1, 1, 8000, 16000, 2, 16)
+        . 'data' . pack('V', strlen($data)) . $data);
+}
+
+/** cdrApp() with pkg_cdr.uniqueid and a recordings folder like /var/spool/asterisk/monitor. */
+function recordingApp(string $ffmpeg = '', array $telegram = []): array
+{
+    [$app, $fake, $pdo] = cdrApp($telegram);
+    $pdo->exec('ALTER TABLE pkg_cdr ADD COLUMN uniqueid TEXT');
+    $dir = sys_get_temp_dir() . '/monitor-' . bin2hex(random_bytes(4));
+    mkdir($dir . '/alice', 0777, true);
+    mkdir($dir . '/100234', 0777, true);
+    $app->db(); // loads the bot settings over the config first
+    $app->config['magnus']['recordings_dir'] = $dir;
+    $app->config['magnus']['ffmpeg'] = $ffmpeg;
+
+    return [$app, $fake, $pdo, $dir];
+}
+
+function removeTree(string $dir): void
+{
+    foreach ((array) glob($dir . '/*') as $path) {
+        is_dir((string) $path) ? removeTree((string) $path) : @unlink((string) $path);
+    }
+    @rmdir($dir);
+}
+
+/** Files the bot sent to a chat (sendDocument / sendAudio). */
+function uploadsTo(FakeServices $fake, string $chatId): array
+{
+    return array_values(array_filter($fake->telegram, function ($call) use ($chatId) {
+        return in_array($call['method'], ['sendDocument', 'sendAudio'], true) && (string) $call['params']['chat_id'] === $chatId;
+    }));
+}
+
+function cdrId(\PDO $pdo, string $uniqueid): int
+{
+    $stmt = $pdo->prepare('SELECT id FROM pkg_cdr WHERE uniqueid = ?');
+    $stmt->execute([$uniqueid]);
+
+    return (int) $stmt->fetchColumn();
+}
+
+test('recording: admin turns on recording and call records for one customer, who downloads their recordings', function () {
+    [$app, $fake, $pdo, $dir] = recordingApp('', ['admin_chat_ids' => [999, 1000]]);
+    linkChat($app, $fake, 555, 'alice');
+    linkChat($app, $fake, 556, '100234');
+
+    $card = tgTap($app, $fake, 999, 'adm:account:alice');
+    check(strpos($card['text'], '🎙 Recording: <b>off</b>') !== false && strpos($card['text'], '📜 Call records in bot: off') !== false, 'card shows both off');
+    $ask = tgTap($app, $fake, 999, findButton($card, 'Enable recording'));
+    check(strpos($ask['text'], 'Record all calls of <code>alice</code>? (2 SIP lines)') !== false, 'asks to confirm: ' . $ask['text']);
+    check(strpos($ask['text'], 'saved as WAV') !== false && strpos($ask['text'], 'also tap 📜 Enable CDR') !== false, 'explains format and CDR: ' . $ask['text']);
+    same(0, $fake->sips[21]['record_call'], 'nothing changed before confirming');
+    $done = tgTap($app, $fake, 999, findButton($ask, 'Confirm'));
+    same(1, $fake->sips[21]['record_call']);
+    same(1, $fake->sips[22]['record_call']);
+    same(0, $fake->sips[23]['record_call'], 'other customers untouched');
+    same('wav', $fake->users[7]['mix_monitor_format'], 'WAV so it plays on phones (no ffmpeg)');
+    same('gsm', $fake->users[8]['mix_monitor_format']);
+    check(strpos($done['text'], 'Recording is <b>on</b> for <code>alice</code> (2 SIP lines)') !== false && strpos($done['text'], 'told on Telegram') !== false, 'admin reply');
+    $customer = messagesTo($fake, '555');
+    check(strpos(end($customer)['text'], 'Call recording is on') !== false, 'customer told about recording');
+    $other = messagesTo($fake, '1000');
+    check(strpos(end($other)['text'], 'turned call recording on for <code>alice</code>') !== false, 'other admins told');
+    $again = tgSay($app, $fake, 999, '/recording alice on');
+    check(strpos($again['text'], 'already <b>on</b>') !== false, 'already on');
+
+    $ask = tgSay($app, $fake, 999, '/cdr alice on');
+    check(strpos($ask['text'], 'Show detailed call records to <code>alice</code>') !== false, 'CDR asks to confirm');
+    check(!$app->customers()->cdrAccess('alice'), 'not before confirming');
+    $done = tgTap($app, $fake, 999, findButton($ask, 'Confirm'));
+    check($app->customers()->cdrAccess('alice') && !$app->customers()->cdrAccess('100234'), 'only alice');
+    check(strpos($done['text'], 'Call records in the bot are <b>on</b>') !== false, 'admin reply');
+    $customer = messagesTo($fake, '555');
+    $notice = end($customer);
+    check(strpos($notice['text'], 'Call records are on') !== false && strpos($notice['text'], 'get call recordings') !== false, 'customer told');
+    same('calls', $notice['reply_markup']['inline_keyboard'][0][0]['callback_data'] ?? null, 'My calls button');
+    $status = tgSay($app, $fake, 999, '/recording alice');
+    check(strpos($status['text'], 'saved as wav') !== false && strpos($status['text'], "customer's bot: <b>on</b>") !== false, 'status screen');
+    findButton($status, 'Disable recording');
+    findButton($status, 'Disable CDR');
+
+    addCdr($pdo, ['id_user' => 7, 'id_prefix' => 1, 'src' => 'alice', 'calledstation' => '447700900123', 'sessiontime' => 125, 'sessionbill' => 0.25, 'uniqueid' => '1764000000.11']);
+    addCdr($pdo, ['id_user' => 7, 'id_prefix' => 3, 'src' => 'alice2', 'calledstation' => '12125550100', 'sessiontime' => 30, 'sessionbill' => 0.01, 'uniqueid' => '1764000000.12']);
+    addCdr($pdo, ['id_user' => 8, 'id_prefix' => 2, 'src' => '100234', 'calledstation' => '2348012345678', 'sessiontime' => 65, 'sessionbill' => 0.5, 'uniqueid' => '1764000000.13']);
+    addFailed($pdo, ['id_user' => 7, 'id_prefix' => 1, 'id_trunk' => 1, 'calledstation' => '447700900999', 'terminatecauseid' => 2, 'hangupcause' => 17]);
+    pcmWav($dir . '/alice/alice-447700900123.1764000000.11.wav');
+    pcmWav($dir . '/100234/100234-2348012345678.1764000000.13.wav');
+
+    $calls = tgTap($app, $fake, 555, 'calls');
+    $text = $calls['text'];
+    check(strpos($text, '📞 <b>Your calls</b> · <code>alice</code>') === 0, 'detailed view: ' . $text);
+    check(strpos($text, 'Today: 2 calls') !== false, 'today line');
+    check(strpos($text, '<code>447700900123</code> · 2:05 · 0.2500 · 🎙1') !== false, 'recorded call marked');
+    check(strpos($text, '12125550100') !== false && strpos($text, '· line alice2') !== false, 'other line shown');
+    check(strpos($text, '2348012345678') === false, 'no other customer calls');
+    check(strpos($text, 'trunk') === false && strpos($text, 'carrierA') === false, 'no trunk names for customers');
+    same('mr:' . cdrId($pdo, '1764000000.11'), findButton($calls, '🎙 1'));
+
+    tgTap($app, $fake, 555, findButton($calls, '🎙 1'));
+    $sent = uploadsTo($fake, '555');
+    same(1, count($sent), 'one file sent');
+    same('sendDocument', $sent[0]['method'], 'WAV sent as a file without ffmpeg');
+    check(preg_match('/^call-447700900123-\d{8}-\d{4}\.wav$/', $sent[0]['params']['document']['name']) === 1, 'file name: ' . $sent[0]['params']['document']['name']);
+    same('RIFF', $sent[0]['params']['document']['head']);
+    check(strpos($sent[0]['params']['caption'], '<code>447700900123</code>') !== false && strpos($sent[0]['params']['caption'], 'VLC') === false, 'caption');
+
+    $forged = tgTap($app, $fake, 555, 'mr:' . cdrId($pdo, '1764000000.13'));
+    check(strpos($forged['text'], 'not found on your account') !== false, 'cannot download another customer recording');
+    $none = tgTap($app, $fake, 555, 'mr:' . cdrId($pdo, '1764000000.12'));
+    check(strpos($none['text'], 'no recording of this call') !== false, 'call without recording');
+    same(1, count(uploadsTo($fake, '555')), 'nothing more sent');
+
+    $failed = tgTap($app, $fake, 555, findButton($calls, 'Failed calls'));
+    check(strpos($failed['text'], '❌ <b>Calls that did not connect</b>') === 0 && strpos($failed['text'], 'Busy') !== false, 'failed calls with reason');
+    check(strpos($failed['text'], 'trunk') === false, 'no trunk for customers');
+
+    $other = tgTap($app, $fake, 556, 'calls');
+    check(strpos($other['text'], 'Latest calls') !== false || strpos($other['text'], 'No calls yet') !== false, 'customers without CDR keep the short list');
+    $refused = tgTap($app, $fake, 556, 'mr:' . cdrId($pdo, '1764000000.13'));
+    check(strpos($refused['text'], 'not available on your account') !== false, 'no downloads without CDR');
+
+    $admin = tgSay($app, $fake, 999, '/calls alice');
+    check(strpos($admin['text'], '0.2500 · 🎙1') !== false, 'admin list marks recordings');
+    tgTap($app, $fake, 999, findButton($admin, '🎙 1'));
+    same(1, count(uploadsTo($fake, '999')), 'admin gets the recording');
+
+    $ask = tgTap($app, $fake, 999, 'adm:rec:alice');
+    check(strpos($ask['text'], 'Stop recording the calls of <code>alice</code>') !== false, 'asks to stop');
+    tgTap($app, $fake, 999, findButton($ask, 'Confirm'));
+    same(0, $fake->sips[21]['record_call']);
+    same(0, $fake->sips[22]['record_call']);
+    $customer = messagesTo($fake, '555');
+    check(strpos(end($customer)['text'], 'Call recording is off') !== false, 'customer told it is off');
+    $ask = tgTap($app, $fake, 999, 'adm:ucdr:alice');
+    tgTap($app, $fake, 999, findButton($ask, 'Confirm'));
+    check(!$app->customers()->cdrAccess('alice'), 'CDR off');
+    $short = tgTap($app, $fake, 555, 'calls');
+    check(strpos($short['text'], 'Your calls') === false, 'back to the short list');
+    removeTree($dir);
+});
+
+test('recording: MP3 with ffmpeg, GSM without, view-only admins, download limit, no SIP lines', function () {
+    $ffmpeg = is_executable('/usr/bin/ffmpeg') ? '/usr/bin/ffmpeg' : '';
+    [$app, $fake, $pdo, $dir] = recordingApp($ffmpeg, ['viewer_chat_ids' => [888]]);
+    linkChat($app, $fake, 555, 'alice');
+    $app->customers()->setCdrAccess('alice', true, 'test');
+    addCdr($pdo, ['id_user' => 7, 'id_prefix' => 1, 'src' => 'alice', 'calledstation' => '447700900123', 'sessiontime' => 2, 'sessionbill' => 0.01, 'uniqueid' => '1764000000.21']);
+    $gsm = $dir . '/alice/alice-447700900123.1764000000.21.gsm';
+    if ($ffmpeg !== '') {
+        exec(escapeshellarg($ffmpeg) . ' -nostdin -loglevel error -f lavfi -i sine=frequency=440:duration=2 -ar 8000 -ac 1 -c:a libgsm -f gsm ' . escapeshellarg($gsm), $out, $code);
+        check($code === 0 && filesize($gsm) > 0, 'test GSM recording made');
+        tgTap($app, $fake, 555, 'mr:' . cdrId($pdo, '1764000000.21'));
+        $sent = uploadsTo($fake, '555');
+        same('sendAudio', end($sent)['method'], 'MP3 that plays in Telegram');
+        $audio = end($sent)['params']['audio'];
+        check(substr($audio['name'], -4) === '.mp3' && $audio['size'] > 0, 'mp3 file');
+        check(strpos($audio['head'], 'ID3') === 0 || ord($audio['head'][0]) === 0xFF, 'MP3 data');
+        check(!file_exists($audio['file']), 'temporary MP3 deleted');
+        check(file_exists($gsm), 'recording itself kept');
+    } else {
+        file_put_contents($gsm, str_repeat("\xD8", 330));
+    }
+
+    $app->config['magnus']['ffmpeg'] = '';
+    tgTap($app, $fake, 555, 'mr:' . cdrId($pdo, '1764000000.21'));
+    $sent = uploadsTo($fake, '555');
+    $last = end($sent);
+    same('sendDocument', $last['method'], 'GSM sent as a file');
+    check(substr($last['params']['document']['name'], -4) === '.gsm' && strpos($last['params']['caption'], 'VLC') !== false, 'says how to play it');
+
+    $view = tgSay($app, $fake, 888, '/calls alice', 'viewer');
+    check(strpos($view['text'], '🎙1') !== false, 'view-only admins see the mark');
+    check(strpos(json_encode($view['reply_markup'] ?? []), 'recdl') === false, 'but get no download button');
+    $refused = tgTap($app, $fake, 888, 'adm:recdl:' . cdrId($pdo, '1764000000.21'));
+    check(strpos($refused['text'], 'view-only') !== false, 'forged button refused');
+    same([], uploadsTo($fake, '888'));
+    $refused = tgTap($app, $fake, 888, 'adm:rec:alice');
+    check(strpos($refused['text'], 'view-only') !== false, 'view-only admins cannot switch recording');
+
+    $count = count(uploadsTo($fake, '555'));
+    for ($i = $count; $i < 30; $i++) {
+        tgTap($app, $fake, 555, 'mr:' . cdrId($pdo, '1764000000.21'));
+    }
+    same(30, count(uploadsTo($fake, '555')));
+    $limited = tgTap($app, $fake, 555, 'mr:' . cdrId($pdo, '1764000000.21'));
+    check(strpos($limited['text'], 'many recordings in the last hour') !== false, 'hourly limit');
+    same(30, count(uploadsTo($fake, '555')));
+
+    foreach ($fake->sips as $id => $sip) {
+        if ((int) $sip['id_user'] === 8) {
+            unset($fake->sips[$id]);
+        }
+    }
+    $none = tgSay($app, $fake, 999, '/recording 100234 on');
+    check(strpos($none['text'], 'has no SIP lines') !== false, 'no SIP lines');
+    $usage = tgSay($app, $fake, 999, '/cdr alice maybe');
+    check(strpos($usage['text'], 'Usage') !== false, 'usage for an unknown mode');
+    removeTree($dir);
+});
+
+test('recordings: files are matched by the call id only, in the customer folder only', function () {
+    [$app, , , $dir] = recordingApp();
+    pcmWav($dir . '/alice/alice-4477.1764000000.123.wav');
+    file_put_contents($dir . '/alice/alice-4477.1764000000.12.gsm', 'x');
+    $rec = $app->recordings();
+    same(['1764000000.12' => $dir . '/alice/alice-4477.1764000000.12.gsm'], $rec->find('alice', ['1764000000.12']), 'no partial id match');
+    same([], $rec->find('../alice', ['1764000000.12']), 'unsafe folder name');
+    same([], $rec->find('alice', ['*', '1764000000.1*']), 'no patterns');
+    same([], $rec->find('100234', ['1764000000.12']), 'other customer folder');
+    check(\Gateway\Recordings::isPlainWav($dir . '/alice/alice-4477.1764000000.123.wav'), 'PCM WAV plays on phones');
+    check(!\Gateway\Recordings::isPlainWav($dir . '/alice/alice-4477.1764000000.12.gsm'), 'GSM does not');
+    removeTree($dir);
+});
+
 // ------------------------------------------------------------------ run
 
 foreach ($tests as $name => $fn) {

@@ -549,6 +549,33 @@ trait BotExtras
                 $this->clearSession($chatId);
                 $this->confirmSipPassword($chatId, $arg, null);
                 return true;
+            case 'recst':
+                if ($arg === '') {
+                    $this->setSession($chatId, 'adm_recst', []);
+                    $this->say($chatId, '🎙 Send the account <b>username</b> to turn call recording and call records in the bot on or off.', $this->cancelKeyboard());
+                    return true;
+                }
+                $this->sendRecordingStatus($chatId, $arg);
+                return true;
+            case 'rec':
+                $this->askRecording($chatId, $arg, null);
+                return true;
+            case 'ucdr':
+                $this->askCdrAccess($chatId, $arg, null);
+                return true;
+            case 'recdl':
+                try {
+                    $call = $this->app->callLog()->answered((int) $arg);
+                } catch (\Throwable $e) {
+                    $this->say($chatId, '📞 Call records are unavailable: the bot cannot read the MagnusBilling database.');
+                    return true;
+                }
+                if ($call === null) {
+                    $this->say($chatId, 'Call not found.');
+                    return true;
+                }
+                $this->sendRecordingFile($chatId, $call);
+                return true;
             case 'webrtc':
                 if ($arg === '') {
                     $this->setSession($chatId, 'adm_webrtc', []);
@@ -1030,6 +1057,10 @@ trait BotExtras
                 $this->clearSession($chatId);
                 $this->sendWebrtc($chatId, $text);
                 return true;
+            case 'adm_recst':
+                $this->clearSession($chatId);
+                $this->sendRecordingStatus($chatId, $text);
+                return true;
         }
 
         return false;
@@ -1079,6 +1110,73 @@ trait BotExtras
                     . "</code>\nThe customer must update it on their phone or softphone.");
                 $this->notifyOtherAdmins($chatId, '🔑 ' . self::e($this->actor) . ' set a new SIP password for <code>' . self::e((string) $sip['name']) . '</code>');
                 $this->app->log('info', 'Admin changed a SIP password', ['sip' => $sip['name'], 'admin' => $this->actor]);
+                return true;
+
+            case 'user_recording':
+                $user = $this->payments()->lookupUser((string) $action['username']);
+                if ($user === null) {
+                    throw new UserError('unknown_user', 'Account not found any more.');
+                }
+                $on = (bool) $action['on'];
+                $name = (string) $user['username'];
+                $mp3 = $this->app->recordings()->converter() !== null;
+                $result = $this->app->adminTools()->setRecording($user, $on, !$mp3, $this->actor);
+                $cdr = $this->app->customers()->cdrAccess($name);
+                $told = $this->tellCustomer($name, $on
+                    ? '🎙 <b>Call recording is on</b> for your account <code>' . self::e($name) . '</code>. Your calls are recorded from now on.'
+                        . ($cdr ? "\nTo get a recording, open 📞 My calls and tap the 🎙 number of the call." : '')
+                    : '🎙 Call recording is off for your account <code>' . self::e($name) . '</code>. New calls are not recorded.',
+                    $on && $cdr ? ['reply_markup' => ['inline_keyboard' => [[['text' => '📞 My calls', 'callback_data' => 'calls']]]]] : []);
+                $lines = ['✅ Recording is <b>' . ($on ? 'on' : 'off') . '</b> for <code>' . self::e($name) . '</code> ('
+                    . $result['lines'] . ' SIP line' . ($result['lines'] === 1 ? '' : 's') . ').'];
+                if ($result['format'] !== null) {
+                    $lines[] = 'Recordings are saved as WAV so they play on phones.';
+                } elseif ($result['format_failed']) {
+                    $lines[] = '⚠️ The recording format could not be switched to WAV. Install ffmpeg on the server (apt-get install ffmpeg) so the bot can send MP3s.';
+                }
+                if ($on && !$cdr) {
+                    $lines[] = 'To let the customer download recordings in the bot, also enable 📜 CDR.';
+                }
+                if ($told > 0) {
+                    $lines[] = 'The customer was told on Telegram.';
+                }
+                $this->say($chatId, implode("\n", $lines), strlen($name) <= 50 ? ['reply_markup' => ['inline_keyboard' => [
+                    self::recordingButtons($name, ['on' => $on ? $result['lines'] : 0, 'total' => $result['lines']], $cdr),
+                ]]] : []);
+                $this->notifyOtherAdmins($chatId, '🎙 ' . self::e($this->actor) . ' turned call recording ' . ($on ? 'on' : 'off') . ' for <code>' . self::e($name) . '</code>');
+                return true;
+
+            case 'cdr_access':
+                $name = (string) $action['username'];
+                $on = (bool) $action['on'];
+                $customers = $this->app->customers();
+                $customers->setCdrAccess($name, $on, $this->actor);
+                $recording = false;
+                $state = null;
+                $user = $this->payments()->lookupUser($name);
+                if ($user !== null) {
+                    try {
+                        $state = AdminTools::recordingState($this->app->magnus()->sipAccountsForUser((int) $user['id']));
+                        $recording = $state !== null && $state['on'] > 0;
+                    } catch (\Throwable $e) {
+                    }
+                }
+                $told = $on ? $this->tellCustomer($name, '📜 <b>Call records are on</b> for your account <code>' . self::e($name) . '</code>.'
+                    . "\nTap 📞 My calls to see all your answered and failed calls" . ($recording ? ' and get call recordings.' : '.'),
+                    ['reply_markup' => ['inline_keyboard' => [[['text' => '📞 My calls', 'callback_data' => 'calls']]]]]) : 0;
+                $lines = ['✅ Call records in the bot are <b>' . ($on ? 'on' : 'off') . '</b> for <code>' . self::e($name) . '</code>.'];
+                if ($on && !$recording && $state !== null) {
+                    $lines[] = 'Recording is off for this account: enable 🎙 recording too if the customer should get recordings.';
+                }
+                if ($told > 0) {
+                    $lines[] = 'The customer was told on Telegram.';
+                } elseif ($on && $customers->chatsForUsername($name) === []) {
+                    $lines[] = 'The customer has not linked Telegram yet: send them a 🔗 Telegram invite.';
+                }
+                $this->say($chatId, implode("\n", $lines), strlen($name) <= 50 ? ['reply_markup' => ['inline_keyboard' => [
+                    self::recordingButtons($name, $state, $on),
+                ]]] : []);
+                $this->notifyOtherAdmins($chatId, '📜 ' . self::e($this->actor) . ' turned call records ' . ($on ? 'on' : 'off') . ' in the bot for <code>' . self::e($name) . '</code>');
                 return true;
 
             case 'sip_webrtc':
@@ -1213,6 +1311,330 @@ trait BotExtras
         $this->askConfirm($chatId, '🔑 Set the SIP password of <code>' . self::e($sip) . '</code> to <code>' . self::e($password) . "</code>?\nPhones using the old password stop working until updated.", [
             'type' => 'sip_password', 'sip' => $sip, 'password' => $password,
         ]);
+    }
+
+    // ------------------------------------- admin: call recording and call records
+
+    /** Recordings a customer may download per hour. */
+    private static $recordingsPerHour = 30;
+
+    /**
+     * 🎙 Recording & CDR of one customer: whether their SIP lines record calls, and whether their bot shows detailed
+     * call records (answered and failed calls, recordings), with a button to switch each.
+     */
+    private function sendRecordingStatus(string $chatId, string $username): void
+    {
+        if (trim($username) === '') {
+            $this->say($chatId, "Usage: <code>/recording 100234</code>, <code>/recording 100234 on</code> or <code>off</code>\n"
+                . 'and <code>/cdr 100234 on</code> or <code>off</code> for the call records in the customer\'s bot.');
+            return;
+        }
+        $payments = $this->payments();
+        $user = $payments->lookupUser($payments->normalizeUsername($username));
+        if ($user === null) {
+            $this->say($chatId, 'No account found with username <code>' . self::e($username) . '</code>.');
+            return;
+        }
+        $name = (string) $user['username'];
+        try {
+            $state = AdminTools::recordingState($this->app->magnus()->sipAccountsForUser((int) $user['id']));
+        } catch (\Throwable $e) {
+            $state = null;
+        }
+        $cdr = $this->app->customers()->cdrAccess($name);
+        $linked = $this->app->customers()->chatsForUsername($name) !== [];
+        $format = strtolower(trim((string) ($user['mix_monitor_format'] ?? '')));
+        $lines = [
+            '🎙 <b>Recording &amp; call records</b> · <code>' . self::e($name) . '</code>',
+            'Recording: ' . ($state === null ? 'unknown (no SIP lines, or MagnusBilling does not show it)' : self::recordingText($state))
+                . ($state !== null && $state['on'] > 0 && $format !== '' ? ' · saved as ' . self::e($format) : ''),
+            'Call records in the customer\'s bot: <b>' . ($cdr ? 'on' : 'off') . '</b>',
+            'Telegram: ' . ($linked ? 'linked' : 'not linked (the customer cannot use the bot yet)'),
+            '',
+            'With both on, the customer taps 📞 My calls in the bot to see every call and download its recording.',
+        ];
+        $keyboard = [];
+        if (strlen($name) <= 50) {
+            $keyboard[] = self::recordingButtons($name, $state, $cdr);
+            $keyboard[] = [['text' => '📞 Calls', 'callback_data' => 'adm:calls:' . $name], ['text' => '« Account', 'callback_data' => 'adm:account:' . $name]];
+        }
+        $this->say($chatId, implode("\n", $lines), ['reply_markup' => ['inline_keyboard' => array_values(array_filter($keyboard))]]);
+    }
+
+    /** "on (2 SIP lines)", "off", "on for 1 of 2 SIP lines". */
+    private static function recordingText(array $state): string
+    {
+        if ($state['on'] === 0) {
+            return '<b>off</b>';
+        }
+        if ($state['on'] === $state['total']) {
+            return '<b>on</b> (' . $state['total'] . ' SIP line' . ($state['total'] === 1 ? '' : 's') . ')';
+        }
+
+        return '<b>on for ' . $state['on'] . ' of ' . $state['total'] . ' SIP lines</b>';
+    }
+
+    /**
+     * [🎙 Enable/Disable recording] [📜 Enable/Disable CDR] for a username of at most 50 characters.
+     *
+     * @param array{on:int,total:int}|null $state
+     * @return list<array{text:string,callback_data:string}>
+     */
+    private static function recordingButtons(string $username, ?array $state, bool $cdr): array
+    {
+        $row = [];
+        if ($state !== null) {
+            $row[] = ['text' => '🎙 ' . ($state['on'] === $state['total'] ? 'Disable' : 'Enable') . ' recording', 'callback_data' => 'adm:rec:' . $username];
+        }
+        $row[] = ['text' => '📜 ' . ($cdr ? 'Disable' : 'Enable') . ' CDR', 'callback_data' => 'adm:ucdr:' . $username];
+
+        return $row;
+    }
+
+    /**
+     * Asks to turn call recording on or off for all SIP lines of a customer. $on null switches it.
+     */
+    private function askRecording(string $chatId, string $username, ?bool $on): void
+    {
+        $payments = $this->payments();
+        $user = trim($username) === '' ? null : $payments->lookupUser($payments->normalizeUsername($username));
+        if ($user === null) {
+            $this->say($chatId, trim($username) === '' ? 'Usage: <code>/recording 100234 on</code> or <code>off</code>'
+                : 'No account found with username <code>' . self::e($username) . '</code>.');
+            return;
+        }
+        $name = (string) $user['username'];
+        try {
+            $sips = $this->app->magnus()->sipAccountsForUser((int) $user['id']);
+        } catch (\Throwable $e) {
+            throw new UserError('billing_error', 'MagnusBilling: ' . $e->getMessage(), 502);
+        }
+        $state = AdminTools::recordingState($sips);
+        if ($state === null) {
+            $this->say($chatId, $sips === [] ? 'Account <code>' . self::e($name) . '</code> has no SIP lines.'
+                : 'MagnusBilling does not show the recording setting of SIP lines, so it cannot be changed from here. Use MagnusBilling → SIP Users → Record call.');
+            return;
+        }
+        $on = $on ?? $state['on'] < $state['total'];
+        if ($on ? $state['on'] === $state['total'] : $state['on'] === 0) {
+            $this->say($chatId, '🎙 Recording is already <b>' . ($on ? 'on' : 'off') . '</b> for <code>' . self::e($name) . '</code>.');
+            return;
+        }
+        $customers = $this->app->customers();
+        $linked = $customers->chatsForUsername($name) !== [];
+        if ($on) {
+            $format = strtolower(trim((string) ($user['mix_monitor_format'] ?? '')));
+            $mp3 = $this->app->recordings()->converter() !== null;
+            $text = '🎙 Record all calls of <code>' . self::e($name) . '</code>? (' . $state['total'] . ' SIP line' . ($state['total'] === 1 ? '' : 's') . ")\n"
+                . ($mp3 ? 'Recordings are kept on the MagnusBilling server, and the bot sends them as MP3.'
+                    : (array_key_exists('mix_monitor_format', $user) && in_array($format, ['', 'gsm', 'wav49'], true)
+                        ? 'Recordings will be saved as WAV files (about 1 MB per call minute) so they play on phones.'
+                        : 'Recordings are kept on the MagnusBilling server.'))
+                . "\n" . ($customers->cdrAccess($name)
+                    ? 'The customer can download them in the bot (📞 My calls).'
+                    : 'To let the customer download them in the bot, also tap 📜 Enable CDR.')
+                . ($linked ? "\nThe customer is told on Telegram." : '');
+        } else {
+            $text = '🎙 Stop recording the calls of <code>' . self::e($name) . "</code>?\nRecordings made so far are kept."
+                . ($linked ? "\nThe customer is told on Telegram." : '');
+        }
+        $this->askConfirm($chatId, $text, ['type' => 'user_recording', 'username' => $name, 'on' => $on]);
+    }
+
+    /**
+     * Asks to turn the detailed call records in a customer's bot on or off. $on null switches it.
+     */
+    private function askCdrAccess(string $chatId, string $username, ?bool $on): void
+    {
+        $payments = $this->payments();
+        $user = trim($username) === '' ? null : $payments->lookupUser($payments->normalizeUsername($username));
+        if ($user === null) {
+            $this->say($chatId, trim($username) === '' ? 'Usage: <code>/cdr 100234 on</code> or <code>off</code>'
+                : 'No account found with username <code>' . self::e($username) . '</code>.');
+            return;
+        }
+        $name = (string) $user['username'];
+        $current = $this->app->customers()->cdrAccess($name);
+        $on = $on ?? !$current;
+        if ($on === $current) {
+            $this->say($chatId, '📜 Call records in the bot are already <b>' . ($on ? 'on' : 'off') . '</b> for <code>' . self::e($name) . '</code>.');
+            return;
+        }
+        $text = $on
+            ? '📜 Show detailed call records to <code>' . self::e($name) . "</code> in the bot?\n"
+                . 'Under 📞 My calls they will see all their answered and failed calls, page by page, and download the recordings of recorded calls.'
+            : '📜 Hide the detailed call records from <code>' . self::e($name) . "</code>?\n"
+                . 'They keep the short list of their latest calls, without recordings.';
+        $this->askConfirm($chatId, $text, ['type' => 'cdr_access', 'username' => $name, 'on' => $on]);
+    }
+
+    /**
+     * Tells a customer's linked chats about a change.
+     *
+     * @return int chats told
+     */
+    private function tellCustomer(string $username, string $html, array $extra = []): int
+    {
+        $told = 0;
+        foreach ($this->app->customers()->chatsForUsername($username) as $chat) {
+            try {
+                $this->say($chat, $html, $extra);
+                $told++;
+            } catch (\Throwable $e) {
+                $this->app->log('warning', 'Customer notice not sent', ['chat' => $chat, 'error' => $e->getMessage()]);
+            }
+        }
+
+        return $told;
+    }
+
+    // ------------------------------------------- customer: call records (CDR)
+
+    /**
+     * 📞 My calls. Customers with call records turned on (by an admin) see all their answered or failed calls, page by
+     * page, with a 🎙 button for each recorded call. Everyone else gets the short list of latest calls.
+     */
+    private function sendMyCalls(string $chatId, bool $failed, int $before): void
+    {
+        $customers = $this->app->customers();
+        $username = $customers->linkedUsername($chatId);
+        if ($username === null) {
+            return;
+        }
+        if (!$customers->cdrAccess($username)) {
+            $this->sendCalls($chatId, $username, false);
+            return;
+        }
+        $log = $this->app->callLog();
+        try {
+            $page = $log->recent($failed, $username, max(0, $before));
+            $today = !$failed && $before === 0 && $page['found'] ? $log->today($page['username']) : null;
+        } catch (\Throwable $e) {
+            $this->app->log('warning', 'Customer call records unavailable', ['user' => $username, 'error' => $e->getMessage()]);
+            $this->sendCalls($chatId, $username, false);
+            return;
+        }
+        if (!$page['found']) {
+            $this->say($chatId, 'Account not found.');
+            return;
+        }
+        $username = $page['username'];
+        $recordings = $failed ? [] : $this->app->recordings()->find($username, array_column($page['calls'], 'uniqueid'));
+        $lines = [($failed ? '❌ <b>Calls that did not connect</b>' : '📞 <b>Your calls</b>') . ' · <code>' . self::e($username) . '</code>'];
+        if ($today !== null) {
+            $lines[] = 'Today: ' . $today['answered'] . ' call' . ($today['answered'] === 1 ? '' : 's') . ' · '
+                . self::totalTime($today['seconds']) . ' · ' . self::e(number_format($today['cost'], 2)) . ' spent';
+        } elseif ($before > 0) {
+            $lines[] = 'Older calls';
+        }
+        if ($page['calls'] === []) {
+            $lines[] = '';
+            $lines[] = $before > 0 ? 'No older calls.' : ($failed ? 'No failed calls.' : 'No calls yet.');
+        }
+        $recButtons = [];
+        foreach ($page['calls'] as $call) {
+            $mark = '';
+            if (isset($recordings[$call['uniqueid']])) {
+                $recButtons[] = ['text' => '🎙 ' . (count($recButtons) + 1), 'callback_data' => 'mr:' . $call['id']];
+                $mark = ' · 🎙' . count($recButtons);
+            }
+            $lines[] = '';
+            $lines[] = self::e(self::callTime($call['time'])) . ' · ' . self::e(self::callPlace($call))
+                . ($call['sip'] !== '' && $call['sip'] !== $username ? ' · line ' . self::e($call['sip']) : '');
+            $lines[] = '<code>' . self::e($call['number']) . '</code> · '
+                . ($failed ? self::e($call['status']) : self::callLength($call['seconds']) . ' · ' . self::e(number_format($call['cost'], 4))) . $mark;
+        }
+        if ($recButtons !== []) {
+            $lines[] = '';
+            $lines[] = '🎙 Tap a number to get the recording of that call.';
+        }
+        $keyboard = array_chunk($recButtons, 5);
+        $kind = $failed ? 'f' : 'a';
+        $row = [];
+        if ($page['more'] && $page['calls'] !== []) {
+            $row[] = ['text' => '⬅️ Older', 'callback_data' => 'mc:' . $kind . ':' . end($page['calls'])['id']];
+        }
+        $row[] = ['text' => '🔄 Refresh', 'callback_data' => 'mc:' . $kind . ':0'];
+        $keyboard[] = $row;
+        $keyboard[] = [$failed ? ['text' => '📞 Answered calls', 'callback_data' => 'mc:a:0'] : ['text' => '❌ Failed calls', 'callback_data' => 'mc:f:0']];
+        $this->say($chatId, implode("\n", $lines), ['reply_markup' => ['inline_keyboard' => $keyboard]]);
+    }
+
+    /** 🎙 button in 📞 My calls: sends the recording of one of the customer's own calls. */
+    private function sendMyRecording(string $chatId, int $callId): void
+    {
+        $customers = $this->app->customers();
+        $username = $customers->linkedUsername($chatId);
+        if ($username === null) {
+            return;
+        }
+        if (!$customers->cdrAccess($username)) {
+            $this->say($chatId, 'Call recordings are not available on your account. Please contact support.');
+            return;
+        }
+        if (!$this->app->db()->rateLimit('recdl:' . strtolower($username), self::$recordingsPerHour, 3600)) {
+            $this->say($chatId, 'You downloaded many recordings in the last hour. Please try again later.');
+            return;
+        }
+        try {
+            $call = $this->app->callLog()->answered($callId, $username);
+        } catch (\Throwable $e) {
+            $this->app->log('warning', 'Customer call records unavailable', ['user' => $username, 'error' => $e->getMessage()]);
+            $this->say($chatId, 'Call recordings are unavailable right now. Please try again later.');
+            return;
+        }
+        if ($call === null) {
+            $this->say($chatId, 'That call was not found on your account.');
+            return;
+        }
+        $this->sendRecordingFile($chatId, $call);
+    }
+
+    /**
+     * Sends the recording of a call (as returned by CallLog::answered) to a chat: an MP3 when ffmpeg is installed,
+     * otherwise the file as MagnusBilling saved it.
+     *
+     * @param array<string,mixed> $call
+     */
+    private function sendRecordingFile(string $chatId, array $call): void
+    {
+        $recordings = $this->app->recordings();
+        $uniqueid = (string) $call['uniqueid'];
+        $path = $uniqueid === '' ? null : ($recordings->find((string) $call['username'], [$uniqueid])[$uniqueid] ?? null);
+        if ($path === null) {
+            $this->say($chatId, '🎙 There is no recording of this call. Only calls made while recording is on are recorded.');
+            return;
+        }
+        $file = null;
+        try {
+            $file = $recordings->forTelegram($path);
+            $size = (int) filesize($file['path']);
+            if ($size > Recordings::TELEGRAM_MAX_BYTES) {
+                $this->say($chatId, '🎙 This recording is too big to send in Telegram (' . number_format($size / 1048576, 1)
+                    . ' MB). You can download it in the customer panel: CDR → select the call → Download REC.');
+                return;
+            }
+            $number = (string) $call['number'];
+            $stamp = (string) preg_replace('/\D/', '', (string) $call['time']);
+            $name = 'call-' . preg_replace('/\D/', '', $number) . '-' . substr($stamp, 0, 8) . '-' . substr($stamp, 8, 4)
+                . ($file['mp3'] ? '.mp3' : '.' . strtolower(pathinfo($path, PATHINFO_EXTENSION)));
+            $caption = '🎙 ' . self::e(self::callTime((string) $call['time'])) . ' · <code>' . self::e($number) . '</code> · '
+                . self::e(self::callPlace($call)) . ' · ' . self::callLength((int) $call['seconds']);
+            if ($file['mp3']) {
+                $this->tg()->sendAudio($chatId, $file['path'], $caption, $name, 'Call to ' . $number);
+            } else {
+                $this->tg()->sendDocument($chatId, $file['path'], $caption
+                    . ($file['plays'] ? '' : "\n<i>Play it with an app such as VLC.</i>"), $name);
+            }
+            $this->app->log('info', 'Call recording sent', ['call' => $call['id'], 'user' => $call['username'], 'chat' => $chatId, 'mp3' => $file['mp3']]);
+        } catch (\Throwable $e) {
+            $this->app->log('warning', 'Call recording not sent', ['call' => $call['id'], 'error' => $e->getMessage()]);
+            $this->say($chatId, 'Sorry, the recording could not be sent right now. Please try again later.');
+        } finally {
+            if ($file !== null && $file['temporary']) {
+                @unlink($file['path']);
+            }
+        }
     }
 
     // --------------------------------------- admin: browser calling (WebRTC)
@@ -1436,18 +1858,35 @@ trait BotExtras
             $lines[] = '';
             $lines[] = $before > 0 ? 'No older calls.' : ($failed ? 'No failed calls.' : 'No calls yet.');
         }
+        // Recorded calls get a 🎙 number; full admins can tap it to get the recording.
+        $recorded = [];
+        if (!$failed) {
+            $byUser = [];
+            foreach ($page['calls'] as $call) {
+                $byUser[$call['username']][] = $call['uniqueid'];
+            }
+            foreach ($byUser as $owner => $uniqueids) {
+                $recorded += $this->app->recordings()->find((string) $owner, $uniqueids);
+            }
+        }
+        $recButtons = [];
         foreach ($page['calls'] as $call) {
+            $mark = '';
+            if (isset($recorded[$call['uniqueid']])) {
+                $recButtons[] = ['text' => '🎙 ' . (count($recButtons) + 1), 'callback_data' => 'adm:recdl:' . $call['id']];
+                $mark = ' · 🎙' . count($recButtons);
+            }
             $lines[] = '';
             $lines[] = self::e(self::callTime($call['time'])) . ' · <b>' . self::e($call['username']) . '</b>'
                 . ($call['sip'] !== '' && $call['sip'] !== $call['username'] ? ' (' . self::e($call['sip']) . ')' : '')
                 . ' → ' . self::e(self::callPlace($call));
             $lines[] = '<code>' . self::e($call['number']) . '</code> · ' . ($failed
                 ? self::e($call['status']) . ($call['trunk'] !== '' ? ' · trunk ' . self::e($call['trunk']) : '')
-                : self::callLength($call['seconds']) . ' · ' . self::e(number_format($call['cost'], 4)));
+                : self::callLength($call['seconds']) . ' · ' . self::e(number_format($call['cost'], 4))) . $mark;
         }
 
         $kind = $failed ? 'cdrf' : 'cdr';
-        $rows = [];
+        $rows = $this->app->isAdminChat($chatId) ? array_chunk($recButtons, 5) : [];
         $row = [];
         if ($page['more'] && $page['calls'] !== []) {
             $row[] = ['text' => '⬅️ Older', 'callback_data' => 'adm:' . $kind . ':' . end($page['calls'])['id'] . ':' . $username];

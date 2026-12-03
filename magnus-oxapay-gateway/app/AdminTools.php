@@ -177,6 +177,98 @@ final class AdminTools
     }
 
     /**
+     * How many of a customer's SIP lines record their calls (MagnusBilling: SIP Users → Record call),
+     * or null when there are no lines or MagnusBilling does not show the setting.
+     *
+     * @param array<int,array<string,mixed>> $sips
+     * @return array{on:int, total:int}|null
+     */
+    public static function recordingState(array $sips): ?array
+    {
+        if ($sips === [] || !array_key_exists('record_call', $sips[0])) {
+            return null;
+        }
+        $on = 0;
+        foreach ($sips as $sip) {
+            $on += (int) ($sip['record_call'] ?? 0) === 1 ? 1 : 0;
+        }
+
+        return ['on' => $on, 'total' => count($sips)];
+    }
+
+    /**
+     * Turns call recording on or off for every SIP line of a customer. Turning it on also switches the customer's
+     * recording format from GSM to WAV when $wav is true (no MP3 converter on the server), so the files play on phones.
+     *
+     * @param array<string,mixed> $user MagnusBilling user row
+     * @return array{lines:int, changed:int, format:?string, format_failed:bool}
+     *         format: the new recording format, if it was changed
+     */
+    public function setRecording(array $user, bool $on, bool $wav, string $actor): array
+    {
+        $magnus = $this->app->magnus();
+        $value = $on ? 1 : 0;
+        try {
+            $sips = $magnus->sipAccountsForUser((int) $user['id']);
+        } catch (\Throwable $e) {
+            throw $this->billingError($e);
+        }
+        if (self::recordingState($sips) === null) {
+            throw new UserError('recording_unsupported', $sips === []
+                ? 'Account ' . $user['username'] . ' has no SIP lines.'
+                : 'MagnusBilling does not show the recording setting of SIP lines (SIP Users → Record call).');
+        }
+        $changed = 0;
+        foreach ($sips as $sip) {
+            if ((int) ($sip['record_call'] ?? 0) === $value) {
+                continue;
+            }
+            try {
+                $magnus->updateRecord('sip', (int) $sip['id'], ['record_call' => $value]);
+            } catch (\Throwable $e) {
+                // A lost reply is checked below.
+                $this->app->log('warning', 'Recording change: MagnusBilling reply', ['sip' => $sip['name'] ?? '', 'error' => $e->getMessage()]);
+                if (stripos($e->getMessage(), 'invalid API action') !== false) {
+                    throw $this->billingError($e);
+                }
+            }
+            $changed++;
+        }
+        try {
+            $after = self::recordingState($magnus->sipAccountsForUser((int) $user['id']));
+        } catch (\Throwable $e) {
+            throw $this->billingError($e);
+        }
+        if ($after === null || $after['on'] !== ($on ? $after['total'] : 0)) {
+            throw new UserError('recording_not_saved', 'MagnusBilling did not save the recording setting of every SIP line of '
+                . $user['username'] . ' (' . ($after['on'] ?? 0) . ' of ' . ($after['total'] ?? count($sips)) . ' record now). Check them in MagnusBilling → SIP Users.', 502);
+        }
+
+        $format = null;
+        $formatFailed = false;
+        $current = strtolower(trim((string) ($user['mix_monitor_format'] ?? '')));
+        if ($on && $wav && array_key_exists('mix_monitor_format', $user) && in_array($current, ['', 'gsm', 'wav49'], true)) {
+            try {
+                $magnus->updateRecord('user', (int) $user['id'], ['mix_monitor_format' => 'wav']);
+                $check = $magnus->findUser((string) $user['username']);
+                if ($check !== null && strtolower((string) ($check['mix_monitor_format'] ?? '')) === 'wav') {
+                    $format = 'wav';
+                } else {
+                    $formatFailed = true;
+                }
+            } catch (\Throwable $e) {
+                $formatFailed = true;
+                $this->app->log('warning', 'Recording format not changed', ['user' => $user['username'], 'error' => $e->getMessage()]);
+            }
+        }
+        $this->app->log('info', 'Admin turned call recording ' . ($on ? 'on' : 'off'), [
+            'user' => $user['username'], 'lines' => $after['total'], 'changed' => $changed, 'format' => $format, 'admin' => $actor,
+        ]);
+
+        return ['lines' => $after['total'], 'changed' => $changed, 'format' => $format, 'format_failed' => $formatFailed];
+    }
+
+    /**
      * @return string signed amount with up to 4 decimals, e.g. "25" or "-3.5"
      */
     public function parseCreditAmount(string $raw): string
