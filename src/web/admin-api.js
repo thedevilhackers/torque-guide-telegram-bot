@@ -17,6 +17,7 @@ import { adminEnabled, checkCredentials, currentAdmin, endSession, endSessionsFo
 import { registerFileAdminRoutes } from "./file-admin-api.js";
 import { HttpError, rateLimiter, readJson, sameOrigin, sendJson } from "./http.js";
 import { registerWhatsappAdmin } from "./whatsapp-api.js";
+import { registerSocialAdmin } from "./social-api.js";
 
 export const UPLOAD_DIR = join(DATA_DIR, "uploads");
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -246,6 +247,9 @@ function cleanBackup(backup) {
       (contact) => contact && /^\d{6,15}$/.test(String(contact.waId)) && Array.isArray(contact.messages) && isDate(contact.createdAt) && contact.state && typeof contact.state === "object"
     ),
     waCampaigns: (Array.isArray(backup.waCampaigns) ? backup.waCampaigns : []).filter((campaign) => campaign && isText(campaign.id) && isDate(campaign.createdAt) && isText(campaign.template)),
+    socialPosts: (Array.isArray(backup.socialPosts) ? backup.socialPosts : []).filter(
+      (post) => post && isText(post.id) && isDate(post.createdAt) && ["image", "video"].includes(post.kind) && /^\/(social|uploads)\/[A-Za-z0-9._-]+$/.test(String(post.file)) && typeof post.caption === "string" && post.targets && typeof post.targets === "object"
+    ),
     nextOrderNumber: Math.max(Number.isInteger(backup.nextOrderNumber) ? backup.nextOrderNumber : 0, highest + 1),
     nextFileOrderNumber: counter("nextFileOrderNumber", "fileOrders", "TF"),
     nextPurchaseNumber: counter("nextPurchaseNumber", "creditPurchases", "CR")
@@ -272,7 +276,7 @@ function cleanFileService(backup) {
 
 // sendAlert delivers a Telegram message; it is null when the bot isn't configured.
 // fetchImpl replaces Razorpay's API in tests.
-export function registerAdminRoutes(route, { botUsername = () => "", sendAlert = null, fetchImpl, whatsapp } = {}) {
+export function registerAdminRoutes(route, { botUsername = () => "", sendAlert = null, fetchImpl, whatsapp, social } = {}) {
   const loginFailures = rateLimiter({ windowMs: 15 * 60_000, max: 5 });
 
   // Every admin request needs a session; changes also need the admin panel's header and origin,
@@ -744,6 +748,10 @@ export function registerAdminRoutes(route, { botUsername = () => "", sendAlert =
   // ---------- WhatsApp inbox and offers ----------
 
   if (whatsapp) registerWhatsappAdmin(admin, whatsapp);
+
+  // ---------- Instagram and Facebook auto-posting ----------
+
+  if (social) registerSocialAdmin(admin, social);
 }
 
 // Statuses a bulk change can set, per section. Staff may bulk-change only the first three.

@@ -83,6 +83,14 @@ export function templateName(value, label) {
   return name;
 }
 
+// A time of day, 24-hour, in India: "18:30".
+function postingTime(value) {
+  const time = text(value, "Posting time", { max: 5 }) || "18:30";
+  const match = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(time);
+  if (!match) throw new InputError("Posting time must be a 24-hour time such as 18:30.");
+  return `${match[1].padStart(2, "0")}:${match[2]}`;
+}
+
 export function templateLanguage(value) {
   const code = text(value, "Template language", { max: 10 }) || "en";
   if (!/^[a-z]{2,3}(_[A-Z]{2})?$/.test(code)) throw new InputError("Template language must be a code such as en, hi or en_US.");
@@ -348,7 +356,10 @@ export function validateSettings(input) {
     waReviewTemplate: templateName(input.waReviewTemplate, "Review request template"),
     waReminderTemplate: templateName(input.waReminderTemplate, "Service reminder template"),
     waReminderMonths: Math.round(number(input.waReminderMonths ?? 6, "Service reminder after (months)", { min: 1, max: 24 })),
-    waTemplateLanguage: templateLanguage(input.waTemplateLanguage)
+    waTemplateLanguage: templateLanguage(input.waTemplateLanguage),
+    socialAutoPost: bool(input.socialAutoPost),
+    socialEveryDays: Math.round(number(input.socialEveryDays ?? 2, "Post every (days)", { min: 1, max: 7 })),
+    socialTime: postingTime(input.socialTime)
   };
 }
 

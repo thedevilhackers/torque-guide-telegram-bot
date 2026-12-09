@@ -10,6 +10,8 @@ import { CITY_PAGES } from "./seo.js";
 import { registerPortalRoutes } from "./portal-api.js";
 import { registerPublicRoutes } from "./public-api.js";
 import { createWhatsapp, registerWhatsappWebhook } from "./whatsapp-api.js";
+import { createSocial } from "../social.js";
+import { registerSocialMedia } from "./social-api.js";
 
 const PUBLIC_DIR = fileURLToPath(new URL("../../public/", import.meta.url));
 const PAGES = {
@@ -91,13 +93,14 @@ function trackingFor(pathname) {
 
 // Handlers return a value to send it as JSON, or write to res themselves.
 // ai and fetchImpl (Razorpay's API) are replaced in tests, and whatsapp (the WhatsApp assistant) too.
-export function createApp({ botUsername = () => "", sendAlert = null, ai, fetchImpl, whatsapp = createWhatsapp() } = {}) {
+export function createApp({ botUsername = () => "", sendAlert = null, ai, fetchImpl, whatsapp = createWhatsapp(), social = createSocial() } = {}) {
   const routes = [];
   const route = (method, path, handler) => routes.push({ method, handler, ...compile(path) });
   registerPublicRoutes(route, { botUsername, ...(ai && { ai }) });
   registerPortalRoutes(route, { fetchImpl });
-  registerAdminRoutes(route, { botUsername, sendAlert, fetchImpl, whatsapp });
+  registerAdminRoutes(route, { botUsername, sendAlert, fetchImpl, whatsapp, social });
   registerWhatsappWebhook(route, whatsapp);
+  registerSocialMedia(route);
   // The car finder was briefly at /finder; it's the home page again. Browsers keep the #car=… part.
   route("GET", "/finder", ({ res }) => {
     res.writeHead(301, { Location: "/", "Cache-Control": "public, max-age=3600" });

@@ -42,7 +42,13 @@ export const config = {
   whatsappPhoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID ?? "",
   whatsappAppSecret: process.env.WHATSAPP_APP_SECRET ?? "",
   whatsappVerifyToken: process.env.WHATSAPP_VERIFY_TOKEN ?? "",
-  graphApiVersion: process.env.META_GRAPH_VERSION || "v26.0"
+  graphApiVersion: process.env.META_GRAPH_VERSION || "v26.0",
+  // Instagram and Facebook auto-posting, optional: a System User token with the Page and the Instagram
+  // account assigned (the WhatsApp token works if it has the permissions), the Facebook Page's id and the
+  // Instagram professional account's id.
+  metaSocialToken: process.env.META_SOCIAL_TOKEN || process.env.WHATSAPP_TOKEN || "",
+  metaPageId: process.env.META_PAGE_ID ?? "",
+  instagramUserId: process.env.META_IG_USER_ID ?? ""
 };
 
 // The WhatsApp assistant runs only with all four of its settings.

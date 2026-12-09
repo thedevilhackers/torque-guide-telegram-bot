@@ -15,7 +15,7 @@ const can = (role) => (ROLE_RANK[state.user?.role] ?? 0) >= ROLE_RANK[role];
 // The menu, in groups. The third value is the least role that sees the section (staff otherwise).
 const NAV = [
   ["", [["dashboard", "Dashboard"]]],
-  ["Sales", [["orders", "Orders"], ["enquiries", "Enquiries"], ["whatsapp", "WhatsApp inbox"], ["waOffers", "WhatsApp offers", "manager"], ["franchise", "Franchise"], ["referrals", "Referrals"], ["referrers", "Refer & earn sign-ups"], ["mechanics", "Mechanics"]]],
+  ["Sales", [["orders", "Orders"], ["enquiries", "Enquiries"], ["whatsapp", "WhatsApp inbox"], ["waOffers", "WhatsApp offers", "manager"], ["social", "Instagram & Facebook", "manager"], ["franchise", "Franchise"], ["referrals", "Referrals"], ["referrers", "Refer & earn sign-ups"], ["mechanics", "Mechanics"]]],
   ["File service", [["files", "File orders"], ["payments", "Payments"], ["customers", "Customers"], ["tuneOptions", "Tune options"], ["creditPacks", "Credit packs"]]],
   ["Website", [["offers", "Offers"], ["products", "Products"], ["vehicles", "Vehicles"], ["ecus", "ECUs"], ["brands", "Brands"], ["services", "Services"], ["photos", "Photos"], ["franchisePackages", "Franchise packages"]]],
   ["Admin", [["settings", "Settings", "owner"], ["staff", "Staff", "owner"], ["activity", "Activity log", "manager"], ["trash", "Recycle bin", "manager"], ["backup", "Backup", "owner"]]]
@@ -1287,6 +1287,170 @@ async function viewWaOffers(main) {
   );
 }
 
+
+// ---------- Instagram and Facebook auto-posting ----------
+
+const SOCIAL_STATUS = { queued: ["new", "Waiting"], posting: ["booked", "Posting…"], posted: ["completed", "Posted"], "partly posted": ["booked", "Partly posted"], failed: ["cancelled", "Failed"] };
+let socialRefresh = null;
+
+async function viewSocial(main) {
+  clearInterval(socialRefresh);
+  const data = await api("/api/admin/social");
+  const reload = () => viewSocial(main);
+  const queued = data.posts.filter((post) => post.status === "queued");
+  const done = data.posts.filter((post) => post.status !== "queued").sort((a, b) => Date.parse(b.postedAt ?? b.createdAt) - Date.parse(a.postedAt ?? a.createdAt));
+  const unused = data.library.filter((entry) => !entry.used);
+  const run = (action) => async () => {
+    try {
+      await action();
+    } catch (error) {
+      reportError(error);
+    }
+  };
+  const localValue = (iso) => (iso ? new Date(Date.parse(iso) - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16) : "");
+  const targetFields = [
+    { name: "instagram", label: "Instagram", type: "checkbox" },
+    { name: "facebook", label: "Facebook", type: "checkbox" }
+  ];
+  const timeField = { name: "scheduledAt", label: "Post at a set time (optional)", type: "datetime-local", help: "Leave empty to post in turn, on the usual days.", full: true };
+  const toBody = (values) => ({ ...values, scheduledAt: values.scheduledAt ? new Date(values.scheduledAt).toISOString() : "" });
+
+  const edit = (post) =>
+    formModal({
+      title: `Edit “${post.title}”`,
+      fields: [{ name: "caption", label: "Caption", type: "textarea", rows: 12, full: true, help: "Up to 2,200 characters and 30 hashtags." }, ...targetFields, timeField],
+      values: { caption: post.caption, instagram: post.targets.instagram, facebook: post.targets.facebook, scheduledAt: localValue(post.scheduledAt) },
+      onSubmit: async (values) => {
+        await api(`/api/admin/social/posts/${post.id}`, { method: "PUT", body: toBody(values) });
+        toast("Saved");
+        reload();
+      }
+    });
+
+  const add = () =>
+    formModal({
+      title: "Add a post",
+      fields: [
+        { name: "libraryId", label: "Ready-made post", type: "select", options: [["", "My own photo (upload below)"], ...data.library.map((entry) => [entry.id, `${entry.kind === "video" ? "🎬 " : ""}${entry.title}${entry.used ? " (used)" : ""}`])], full: true },
+        { name: "image", label: "Your photo", type: "image", full: true, help: "JPEG for Instagram. Square or 4:5 portrait works best.", showIf: ["libraryId", ""] },
+        { name: "caption", label: "Caption", type: "textarea", rows: 8, full: true, help: "For a ready-made post, leave empty to use its own caption." },
+        ...targetFields,
+        timeField
+      ],
+      values: { libraryId: unused[0]?.id ?? "", instagram: data.targets.instagram || !data.targets.facebook, facebook: data.targets.facebook || !data.targets.instagram },
+      submitLabel: "Add to the queue",
+      onSubmit: async (values) => {
+        await api("/api/admin/social/posts", { method: "POST", body: toBody(values) });
+        toast("Added to the queue");
+        reload();
+      }
+    });
+
+  const preview = (post) =>
+    post.kind === "video"
+      ? h("div", { class: "social-thumb social-video", text: "🎬 Reel" })
+      : h("img", { class: "social-thumb", src: post.file, alt: "", loading: "lazy" });
+  const where = (post) => [post.targets.instagram ? "Instagram" : null, post.targets.facebook ? "Facebook" : null].filter(Boolean).join(" + ");
+  const results = (post) =>
+    Object.entries(post.results ?? {}).map(([target, result]) =>
+      h("span", { class: "sub" }, `${target === "interrupted" ? "" : `${target[0].toUpperCase()}${target.slice(1)}: `}`, result.url ? h("a", { href: result.url, target: "_blank", rel: "noopener", text: "view post ↗" }) : result.error ?? "posted")
+    );
+  const statusCell = (post) => {
+    const [key, label] = SOCIAL_STATUS[post.status] ?? ["new", post.status];
+    return [pill(key, label), ...results(post)];
+  };
+  const action = (label, handler, extra = {}) => h("button", { class: "btn btn-small", type: "button", text: label, onclick: run(handler), ...extra });
+  const publish = (post) => async () => {
+    if (!(await confirmDialog(`Post “${post.title}” to ${where(post)} now?`, { confirmLabel: "Post now", danger: false }))) return;
+    await api(`/api/admin/social/posts/${post.id}/publish`, { method: "POST" });
+    toast("Posting: Reels take a few minutes");
+    reload();
+  };
+  const remove = (post) => async () => {
+    if (!(await confirmDialog(`Remove “${post.title}” from the queue?`, { confirmLabel: "Remove" }))) return;
+    await api(`/api/admin/social/posts/${post.id}`, { method: "DELETE" });
+    toast("Removed");
+    reload();
+  };
+  const move = (post, direction) => async () => {
+    await api(`/api/admin/social/posts/${post.id}/move`, { method: "POST", body: { direction } });
+    reload();
+  };
+
+  const connected = [["Instagram", data.targets.instagram], ["Facebook", data.targets.facebook]].map(([name, ok]) => `${name} ${ok ? "connected" : "not connected"}`).join(" · ");
+  const rhythm = data.autoPost
+    ? `Posting automatically every ${data.everyDays === 1 ? "day" : `${data.everyDays} days`} at ${data.time} (India time)${data.nextAt ? `. Next: ${dateTime(data.nextAt)}` : ""}.`
+    : "Automatic posting is off. Turn it on in Settings → Instagram & Facebook.";
+  const warnings = [
+    !data.targets.instagram && !data.targets.facebook ? "Instagram and Facebook aren't connected on the server yet: see outputs/marketing/SOCIAL-AUTOPOST-SETUP.md." : null,
+    !data.origin ? "Set Settings → Website address to https://unityperformance.co, so Instagram and Facebook can fetch the photos and videos." : null
+  ].filter(Boolean);
+
+  main.replaceChildren(
+    ...[
+      pageHead(
+        "Instagram & Facebook",
+        "Posts go out from this queue, oldest first, on the days and time set in Settings.",
+        unused.length ? h("button", { class: "btn", type: "button", text: `Fill the queue (${unused.length} ready-made)`, onclick: run(async () => {
+          const { added } = await api("/api/admin/social/fill", { method: "POST" });
+          toast(`${added} posts added`);
+          reload();
+        }) }) : null,
+        h("button", { class: "btn btn-primary", type: "button", text: "Add a post", onclick: add }),
+        can("owner") && (data.targets.instagram || data.targets.facebook)
+          ? h("button", { class: "btn", type: "button", text: "Check connection", onclick: run(async () => {
+              const { accounts } = await api("/api/admin/social/check", { method: "POST" });
+              toast(Object.entries(accounts).map(([name, result]) => `${name}: ${result.ok ? result.name : result.error}`).join(" · "), Object.values(accounts).every((result) => result.ok) ? "" : "error");
+            }) })
+          : null
+      ),
+      h("section", { class: "card" }, h("p", { class: "note", text: `${rhythm} ${connected}.` }), ...warnings.map((text) => h("p", { class: "error", text }))),
+      h("h2", { class: "section-title", text: `Waiting (${queued.length})` }),
+      dataTable(
+        [
+          { label: "", cell: preview },
+          { label: "Post", cell: (post) => [post.title, h("span", { class: "sub social-caption", text: post.caption.slice(0, 140) })] },
+          { label: "Where", cell: where },
+          { label: "When", cell: (post, index) => (post.scheduledAt ? dateTime(post.scheduledAt) : `#${queued.indexOf(post) + 1} in line`) },
+          {
+            label: "",
+            cell: (post) =>
+              h("div", { class: "toolbar" },
+                action("↑", move(post, "up"), { "aria-label": "Move up", disabled: queued.indexOf(post) === 0 }),
+                action("↓", move(post, "down"), { "aria-label": "Move down", disabled: queued.indexOf(post) === queued.length - 1 }),
+                action("Edit", async () => edit(post)),
+                action("Post now", publish(post)),
+                action("Remove", remove(post))
+              )
+          }
+        ],
+        queued,
+        { empty: "Nothing waiting. Fill the queue with the ready-made posts, or add your own." }
+      ),
+      h("h2", { class: "section-title", text: "Posted" }),
+      dataTable(
+        [
+          { label: "", cell: preview },
+          { label: "Post", cell: (post) => [post.title, h("span", { class: "sub", text: post.postedAt ? dateTime(post.postedAt) : "" })] },
+          { label: "Where", cell: where },
+          { label: "Result", cell: statusCell },
+          { label: "", cell: (post) => (["failed", "partly posted"].includes(post.status) ? h("div", { class: "toolbar" }, action("Try again", publish(post)), action("Remove", remove(post))) : null) }
+        ],
+        done.slice(0, 40),
+        { empty: "Nothing posted yet." }
+      )
+    ].filter(Boolean)
+  );
+  // A post going out updates by itself.
+  if (data.posts.some((post) => post.status === "posting")) {
+    socialRefresh = setInterval(() => {
+      if (!document.body.contains(main.firstChild) || location.hash !== "#social") return clearInterval(socialRefresh);
+      clearInterval(socialRefresh);
+      reload().catch(() => {});
+    }, 8000);
+  }
+}
+
 // ---------- Staff, activity log and recycle bin ----------
 
 const ROLE_HELP = {
@@ -1870,6 +2034,11 @@ const SETTINGS_SECTIONS = [
     { name: "waReminderTemplate", label: "Service reminder template", placeholder: "service_reminder", help: "Sent some months after a job is done. Empty turns it off." },
     { name: "waReminderMonths", label: "Send the service reminder after (months)", type: "number", step: "1", min: "1", max: "24" },
     { name: "waTemplateLanguage", label: "Template language", placeholder: "en", help: "The language code the templates were approved in: en, hi or en_US." }
+  ]],
+  ["Instagram & Facebook", [
+    { name: "socialAutoPost", label: "Post automatically from the queue in Instagram & Facebook", type: "checkbox", full: true, help: "Needs Instagram and Facebook connected on the server (see the setup guide)." },
+    { name: "socialEveryDays", label: "Post every (days)", type: "number", step: "1", min: "1", max: "7" },
+    { name: "socialTime", label: "At (India time, 24-hour)", placeholder: "18:30", help: "Evenings, 6–9 pm, usually get the most views." }
   ]],
   ["Ads & tracking", [
     { name: "metaPixelId", label: "Meta Pixel ID", placeholder: "123456789012345", help: "Meta Events Manager → Data sources → your pixel. Lets Instagram and Facebook ads reach people again who visited the site or tapped WhatsApp." },
@@ -2582,6 +2751,7 @@ async function route() {
     else if (known === "enquiries") await viewEnquiries(main, id);
     else if (known === "whatsapp") await viewWhatsapp(main, id);
     else if (known === "waOffers") await viewWaOffers(main);
+    else if (known === "social") await viewSocial(main);
     else if (known === "franchise") await viewFranchise(main, id);
     else if (known === "referrals") await viewReferrals(main, id);
     else if (known === "referrers") await viewReferrers(main, id);

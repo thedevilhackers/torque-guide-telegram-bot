@@ -90,7 +90,8 @@ Open http://localhost:3000 for the site and http://localhost:3000/admin for the 
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | No | Online payments for credit packs through [Razorpay payment links](https://razorpay.com/docs/api/payments/payment-links/). Without them customers pay by UPI and you confirm. |
 | `MAX_ECU_FILE_MB` | No | Largest ECU file a customer can upload (default 40). |
 | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` | For the WhatsApp assistant | From your Meta app (WhatsApp Cloud API). All four are needed; see `outputs/marketing/WHATSAPP-ASSISTANT-SETUP.md`. |
-| `META_GRAPH_VERSION` | No | Meta Graph API version for WhatsApp (default `v26.0`). |
+| `META_GRAPH_VERSION` | No | Meta Graph API version for WhatsApp, Instagram and Facebook (default `v26.0`). |
+| `META_SOCIAL_TOKEN`, `META_PAGE_ID`, `META_IG_USER_ID` | For auto-posting | A Meta System User token with your Facebook Page and Instagram account assigned (falls back to `WHATSAPP_TOKEN`), the Page's id and the Instagram account's id. See `outputs/marketing/SOCIAL-AUTOPOST-SETUP.md`. |
 | `FCF_API_URL`, `FCF_API_KEY` | No | fast-chiptuningfiles.com API details, for when automatic sending is written (see Admin panel below). |
 | `DATA_DIR` | No | Where the database, uploads and ECU files live (default `./data`). |
 | `PORT` | No | Web port (default 3000). |
@@ -99,6 +100,7 @@ Open http://localhost:3000 for the site and http://localhost:3000/admin for the 
 
 - **WhatsApp inbox**: every chat with the WhatsApp assistant. Read and reply (within WhatsApp's 24-hour window), pause or resume the assistant for a chat, mark a job done (which schedules the review request and service reminder), and stop offers for a customer. Chats waiting for a person show a count in the menu and send a Telegram alert.
 - **WhatsApp offers**: send an approved template to everyone who has messaged the number, those active recently, or customers with a job done. People who replied STOP are always left out.
+- **Instagram & Facebook**: a queue of posts that go out automatically every few days at a set time (Settings → Instagram & Facebook). **Fill the queue** adds the ready-made photo posts and voiced Reels from `outputs/ads` with their captions; add your own photos, edit captions, reorder, set a time, or post now.
 - **Settings → WhatsApp assistant** switches automatic answers on or off and names the review and reminder templates. **Settings → Ads & tracking** takes the Meta Pixel and Google tag IDs.
 
 - **Dashboard**: revenue and orders for the last 30 days, open orders, new enquiries, new file orders, UPI payments to check, a 14-day revenue chart, low stock, and recent orders and enquiries.

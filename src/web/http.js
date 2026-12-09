@@ -22,7 +22,8 @@ export const CONTENT_TYPES = {
   ".ico": "image/x-icon",
   ".woff2": "font/woff2",
   ".txt": "text/plain; charset=utf-8",
-  ".webmanifest": "application/manifest+json"
+  ".webmanifest": "application/manifest+json",
+  ".mp4": "video/mp4"
 };
 
 // Hosts the Meta Pixel and Google tag load from and report to, allowed only while their IDs are set

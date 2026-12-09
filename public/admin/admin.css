@@ -1406,3 +1406,33 @@ dialog.modal::backdrop {
     max-height: 280px;
   }
 }
+
+/* ---------- Instagram & Facebook queue ---------- */
+
+.section-title {
+  margin: 28px 0 10px;
+  font-size: 17px;
+}
+
+.social-thumb {
+  display: block;
+  width: 56px;
+  height: 70px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: var(--surface-2);
+}
+
+.social-video {
+  display: grid;
+  place-items: center;
+  height: 70px;
+  color: var(--text-2);
+  font-size: 11px;
+  text-align: center;
+}
+
+.social-caption {
+  max-width: 420px;
+  white-space: normal;
+}

@@ -8,13 +8,17 @@ import { startBot } from "./telegram-bot.js";
 import { sendText } from "./telegram.js";
 import { createApp } from "./web/app.js";
 import { createWhatsapp } from "./web/whatsapp-api.js";
+import { createSocial } from "./social.js";
 
 // Runs the website, the admin panel and the Telegram bot in one process, so they share one database.
 
 let botUsername = "";
 const sendAlert = config.telegramBotToken ? sendText : null;
 const whatsapp = createWhatsapp();
-const server = createServer(createApp({ botUsername: () => botUsername, sendAlert, whatsapp }));
+const social = createSocial();
+const server = createServer(createApp({ botUsername: () => botUsername, sendAlert, whatsapp, social }));
+// Instagram and Facebook posts from the queue, checked every five minutes (only while switched on in Settings).
+social.start();
 // Review requests and service reminders on WhatsApp, checked every hour.
 if (whatsappConfigured()) whatsapp.outbound.startFollowUps();
 

@@ -485,7 +485,11 @@ export const DEFAULT_SETTINGS = {
   waReviewTemplate: "",
   waReminderTemplate: "",
   waReminderMonths: 6,
-  waTemplateLanguage: "en"
+  waTemplateLanguage: "en",
+  // Instagram and Facebook auto-posting (Settings → Instagram & Facebook). Off until the owner turns it on.
+  socialAutoPost: false,
+  socialEveryDays: 2,
+  socialTime: "18:30"
 };
 
 // What a tuning file order can include, priced in credits (up to two decimals), following the
@@ -769,6 +773,9 @@ export function seedData(envSettings = {}) {
     // WhatsApp assistant: everyone who has messaged the business number, with their chat, and the
     // offers sent from the admin panel.
     waContacts: [],
-    waCampaigns: []
+    waCampaigns: [],
+    // Instagram and Facebook auto-posting: the queue of posts, and when the next one is due.
+    socialPosts: [],
+    socialState: { nextAt: null, signature: "" }
   };
 }
