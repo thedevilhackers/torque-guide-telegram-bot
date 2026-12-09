@@ -1,5 +1,7 @@
 # Installation guide: Unity Performance website
 
+> **New:** automatic promotion (car pages for Google, the WhatsApp AI assistant, Instagram and Facebook auto-posting, retargeting, Google Ads and partners) is in `outputs/marketing/START-HERE.md`. Update the server with step 2 below first.
+
 This guide puts the new version of the website on your server: the home page with Find your car, Stage 1 graphs, services, Our work, ECUs and Visit, plus the new tuning file service at `/files` (accounts, credits, ECU file upload, buying tunes) and the new admin screens. Your orders, enquiries, products, settings and photos are kept; an update never touches them.
 
 You need:
