@@ -27,8 +27,8 @@ export const socialTargets = () => ({
 // The order the ready-made posts go out in when the queue is filled: English and Hindi, photos and
 // Reels mixed, the strongest tuning posts first.
 export const FILL_ORDER = [
-  "stage1-en", "fortuner-creta-hinglish", "work-en", "stage1-hi", "what-is-tuning-en", "offers-en", "fortuner-creta-hi", "coating-en",
-  "refer-en", "work-hi", "fortuner-creta-en", "tuners-en", "franchise-en", "what-is-tuning-hi", "coating-hi", "offers-hi",
+  "stage1-en", "fortuner-creta-hinglish", "work-en", "stage1-hi", "what-is-tuning-en", "comment-car-hinglish", "offers-en", "fortuner-creta-hi", "coating-en",
+  "refer-en", "work-hi", "fortuner-creta-en", "tuners-en", "comment-car-en", "franchise-en", "what-is-tuning-hi", "coating-hi", "offers-hi",
   "mechanics-en", "refer-hi", "hiring-en", "franchise-hi", "tuners-hi", "mechanics-hi", "hiring-hi"
 ];
 

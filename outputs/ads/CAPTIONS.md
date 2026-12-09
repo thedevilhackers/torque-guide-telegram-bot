@@ -316,6 +316,24 @@ Just ECU tuning:
 
 ---
 
+## Video: "Comment your car" Reels (Hinglish and English)
+
+`comment-your-car-reel-hinglish-*.mp4` (17 seconds) and `comment-your-car-reel-english-*.mp4` (16 seconds): the Fortuner and Creta Reel ending with "comment your car", for the automatic DM replies in `outputs/marketing/COMMENT-YOUR-CAR-REELS.md`. Set up those replies before posting. Music and sound effects are included.
+
+Apni car comment karo 👇 Hum DM mein uske power figures bhejenge! 🔥
+
+Sirf ECU tuning se:
+🔥 Fortuner 2.8 diesel: 204 → 235 hp, 500 → 580 Nm
+⚡ Creta / Seltos 1.5 turbo: 160 → 190 hp
+✅ Koi part change nahi. Original file saved.
+(Healthy standard cars ke liye Stage 1 estimate.)
+
+📍 Argora, Ranchi · 🌐 unityperformance.co
+
+#fortuner #creta #seltos #thar #scorpio #xuv700 #ecutuning #stage1 #ranchi #jharkhand #reels #cartuning #unityperformance
+
+---
+
 ## Video: Fortuner and Creta, Hindi "khushkhabri" Reel (26 seconds)
 
 `fortuner-creta-reel-hindi-reel-1080x1920.mp4` and `fortuner-creta-reel-hindi-feed-1080x1350.mp4`: the owner's own script in Hindi, in the voice the owner picked. Music and sound effects are included, so **don't add Instagram music**.

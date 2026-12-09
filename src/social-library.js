@@ -189,5 +189,21 @@ export const SOCIAL_LIBRARY = [
     "title": "What's the secret? Explainer (Hindi voice)",
     "lang": "hi",
     "caption": "वही कार। वही इंजन। +25 hp। राज़ क्या है? 🤔\n\nइसे कहते हैं ECU रीमैप। आपकी कार का कंप्यूटर उसकी पावर तय करता है, और फ़ैक्टरी से यह सेफ़ साइड पर सेट होता है। हम आपके इंजन के लिए बूस्ट, फ़्यूल और टाइमिंग ट्यून करते हैं:\n⚡ तेज़ ओवरटेक\n↗️ ज़बरदस्त पिकअप\n🚦 ट्रैफ़िक में स्मूद\n⛰️ चढ़ाई आसान\n\n✅ हर ट्यून से पहले हेल्थ चेक\n✅ ओरिजिनल फ़ाइल सेव, कभी भी स्टॉक पर वापस\n✅ एमिशन पार्ट्स नहीं हटाते\n\nआपकी कार और कितना कर सकती है? 👇\n📲 WhatsApp पर अपनी कार का नाम भेजें, फ़्री अनुमान पाएँ: +91 87096 47229\n🌐 या unityperformance.co पर अपनी कार सर्च करें\n\n#ecuremap #cartuning #stage1 #ranchi #jharkhand #रांची #कारट्यूनिंग #carsofinstagram #unityperformance #reels"
+  },
+  {
+    "id": "comment-car-hinglish",
+    "kind": "video",
+    "file": "video/comment-your-car-reel-hinglish-reel-1080x1920.mp4",
+    "title": "Comment your car Reel (Hinglish)",
+    "lang": "hinglish",
+    "caption": "Apni car comment karo 👇 Hum DM mein uske power figures bhejenge! 🔥\n\nSirf ECU tuning se:\n🔥 Fortuner 2.8 diesel: 204 → 235 hp, 500 → 580 Nm\n⚡ Creta / Seltos 1.5 turbo: 160 → 190 hp\n✅ Koi part change nahi. Original file saved.\n(Healthy standard cars ke liye Stage 1 estimate.)\n\n📍 Argora, Ranchi · 🌐 unityperformance.co\n\n#fortuner #creta #seltos #thar #scorpio #xuv700 #ecutuning #stage1 #ranchi #jharkhand #reels #cartuning #unityperformance"
+  },
+  {
+    "id": "comment-car-en",
+    "kind": "video",
+    "file": "video/comment-your-car-reel-english-reel-1080x1920.mp4",
+    "title": "Comment your car Reel (English)",
+    "lang": "en",
+    "caption": "Comment your car 👇 We'll DM you its power figures! 🔥\n\nJust ECU tuning:\n🔥 Fortuner 2.8 diesel: 204 → 235 hp, 500 → 580 Nm\n⚡ Creta / Seltos 1.5 turbo: 160 → 190 hp\n✅ No parts changed. Original file saved.\n(Estimated Stage 1 figures for healthy, standard cars.)\n\n📍 Argora, Ranchi · 🌐 unityperformance.co\n\n#fortuner #creta #seltos #thar #scorpio #xuv700 #ecutuning #stage1 #ranchi #jharkhand #reels #cartuning #unityperformance"
   }
 ];

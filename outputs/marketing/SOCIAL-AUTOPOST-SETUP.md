@@ -2,14 +2,15 @@
 
 Your website posts to Instagram and your Facebook Page by itself. It takes the next post from a queue every few days at a set time (every 2 days at 6:30 pm by default).
 
-The queue starts with 23 ready-made posts, each with its caption:
+The queue starts with 25 ready-made posts, each with its caption:
 
 - 18 photo posts (9 in English, 9 in Hindi).
-- 5 Reels with a voiceover:
+- 7 Reels with a voiceover:
   - The Fortuner and Creta Reel in Hinglish, English and Hindi.
   - The "What's the secret?" explainer in English and Hindi.
+  - The "comment your car" Reel in Hinglish and English.
 
-At one post every 2 days, that's about 6 weeks of posts. You can add your own photos (workshop jobs, customer cars) at any time.
+At one post every 2 days, that's about 7 weeks of posts. You can add your own photos (workshop jobs, customer cars) at any time.
 
 The silent Reels (Stage 1, Franchise and the 22-second "What's the secret?") aren't included. They need music added in the Instagram app, and posting through the API can't add music, so post those yourself.
 
@@ -67,7 +68,7 @@ Keep the token private: only in this file, never in a chat, an email or GitHub.
 
 1. Open **Admin → Instagram & Facebook** and press **Check connection**. It should show @unitytuners and your Page's name.
 2. Check that **Admin → Settings → Website address** is `https://unityperformance.co`. Instagram fetches each photo and video from there.
-3. Press **Fill the queue**. All 23 ready-made posts are added in a mixed order: English and Hindi, photos and Reels.
+3. Press **Fill the queue**. All 25 ready-made posts are added in a mixed order: English and Hindi, photos and Reels.
 4. Test one post. Press **Post now** on the first post, then check Instagram and Facebook. Reels take a few minutes, because Instagram processes them first.
 5. Switch on automatic posting. In **Admin → Settings → Instagram & Facebook**, tick **Post automatically**, then set:
    - **Post every (days):** 2.
