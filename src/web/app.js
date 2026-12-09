@@ -4,6 +4,7 @@ import { settings } from "../db.js";
 import { UPLOAD_DIR, registerAdminRoutes } from "./admin-api.js";
 import { currentAdmin } from "./auth.js";
 import { CONTENT_TYPES, HttpError, applySecurityHeaders, clientIp, sendBuffer, sendJson, serveFile } from "./http.js";
+import { CARS_PATH, renderCarIndex, renderCarPage } from "./car-pages.js";
 import { renderPage, robotsTxt, sitemapXml } from "./pages.js";
 import { CITY_PAGES } from "./seo.js";
 import { registerPortalRoutes } from "./portal-api.js";
@@ -57,7 +58,19 @@ function sendMaintenance(res) {
 // Pages carry the site's address, so they're filled in per request; the ETag lets browsers reuse them.
 function sendPage(req, res, page) {
   if (page !== "admin/index.html" && settings().maintenanceMode && !currentAdmin(req)) return sendMaintenance(res);
-  const html = Buffer.from(renderPage(req, PUBLIC_DIR, page));
+  sendHtml(req, res, renderPage(req, PUBLIC_DIR, page));
+}
+
+// A page built from the database (a car's page): same maintenance rule and caching as the others.
+function sendBuiltPage(req, res, render) {
+  if (settings().maintenanceMode && !currentAdmin(req)) return sendMaintenance(res);
+  const page = render();
+  if (page === null) throw new HttpError(404, "Not found.");
+  sendHtml(req, res, page);
+}
+
+function sendHtml(req, res, page) {
+  const html = Buffer.from(page);
   const etag = `"${createHash("sha1").update(html).digest("base64url").slice(0, 16)}"`;
   if (req.headers["if-none-match"] === etag) {
     res.writeHead(304, { ETag: etag, "Cache-Control": "no-cache" });
@@ -80,6 +93,10 @@ export function createApp({ botUsername = () => "", sendAlert = null, ai, fetchI
     res.writeHead(301, { Location: "/", "Cache-Control": "public, max-age=3600" });
     res.end();
   });
+  // A page for every car in the database, and the list of them all.
+  route("GET", CARS_PATH, ({ req, res }) => sendBuiltPage(req, res, () => renderCarIndex(req)));
+  route("GET", `${CARS_PATH}/`, ({ req, res }) => sendBuiltPage(req, res, () => renderCarIndex(req)));
+  route("GET", `${CARS_PATH}/:slug`, ({ req, res, params }) => sendBuiltPage(req, res, () => renderCarPage(req, params.slug)));
   route("GET", "/robots.txt", ({ req, res }) => sendBuffer(res, 200, Buffer.from(robotsTxt(req)), "text/plain; charset=utf-8", { "Cache-Control": "public, max-age=3600" }));
   route("GET", "/sitemap.xml", ({ req, res }) => sendBuffer(res, 200, Buffer.from(sitemapXml(req)), "application/xml; charset=utf-8", { "Cache-Control": "public, max-age=3600" }));
 

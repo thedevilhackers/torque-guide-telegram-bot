@@ -2,6 +2,7 @@ import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { settings } from "../db.js";
 import { isHttps } from "./http.js";
+import { CARS_PATH, carPaths } from "./car-pages.js";
 import { CITY_PAGES, faqHtml, founderHtml, structuredData } from "./seo.js";
 
 // The website's pages, sent with the site's full address filled in (link previews and search
@@ -40,7 +41,7 @@ export function robotsTxt(req) {
 
 export function sitemapXml(req) {
   const origin = siteOrigin(req).replace(/&/g, "&amp;");
-  const paths = ["/", ...Object.values(CITY_PAGES).map((city) => city.path), "/offers", "/mechanics", "/refer", "/franchise", "/files", "/tools", "/shop"];
+  const paths = ["/", ...Object.values(CITY_PAGES).map((city) => city.path), "/offers", "/mechanics", "/refer", "/franchise", "/files", "/tools", "/shop", CARS_PATH, ...carPaths()];
   const urls = paths.map((path) => `  <url><loc>${origin}${path}</loc></url>`).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
 }

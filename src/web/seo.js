@@ -70,7 +70,7 @@ export const FAQS = {
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 
 // "<" is escaped so no setting can close the script element.
-const jsonLd = (data) => `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`;
+export const jsonLd = (data) => `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`;
 
 // "L-12, Argora Housing Colony, Ranchi, Jharkhand 834002" → a postal address search engines can
 // place; any other format is sent as it was typed.
@@ -80,7 +80,7 @@ export function postalAddress(address) {
   return { "@type": "PostalAddress", streetAddress: match[1], addressLocality: match[2], addressRegion: match[3], postalCode: match[4], addressCountry: "IN" };
 }
 
-function business(origin) {
+export function business(origin) {
   const current = settings();
   return {
     "@context": "https://schema.org",
@@ -106,7 +106,7 @@ function business(origin) {
   };
 }
 
-function faqData(items) {
+export function faqData(items) {
   return {
     "@context": "https://schema.org",
     "@type": "FAQPage",
