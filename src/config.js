@@ -34,8 +34,19 @@ export const config = {
   razorpayKeyId: process.env.RAZORPAY_KEY_ID ?? "",
   razorpayKeySecret: process.env.RAZORPAY_KEY_SECRET ?? "",
   // Largest ECU file a customer can upload, in megabytes.
-  maxEcuFileMb: Number(process.env.MAX_ECU_FILE_MB) || 40
+  maxEcuFileMb: Number(process.env.MAX_ECU_FILE_MB) || 40,
+  // WhatsApp assistant (Meta's WhatsApp Cloud API), optional. The token is a permanent System User
+  // token; the app secret signs the messages Meta sends us; the verify token is any phrase you choose,
+  // typed again in Meta's webhook settings.
+  whatsappToken: process.env.WHATSAPP_TOKEN ?? "",
+  whatsappPhoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID ?? "",
+  whatsappAppSecret: process.env.WHATSAPP_APP_SECRET ?? "",
+  whatsappVerifyToken: process.env.WHATSAPP_VERIFY_TOKEN ?? "",
+  graphApiVersion: process.env.META_GRAPH_VERSION || "v26.0"
 };
+
+// The WhatsApp assistant runs only with all four of its settings.
+export const whatsappConfigured = () => Boolean(config.whatsappToken && config.whatsappPhoneNumberId && config.whatsappAppSecret && config.whatsappVerifyToken);
 
 export const MIN_ADMIN_PASSWORD_LENGTH = 10;
 
@@ -56,6 +67,7 @@ export function optionalSettingWarnings() {
   const warnings = [];
   if (!config.telegramBotToken) warnings.push("TELEGRAM_BOT_TOKEN is not set: the website runs, but the Telegram bot is off.");
   if (!config.openaiApiKey) warnings.push("OPENAI_API_KEY is not set: AI search, AI reports and Ask AI are disabled; built-in reports are used.");
+  if (!whatsappConfigured()) warnings.push("WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_APP_SECRET and WHATSAPP_VERIFY_TOKEN are not all set: the WhatsApp assistant is off.");
   if (config.adminPassword.length < MIN_ADMIN_PASSWORD_LENGTH) {
     warnings.push(`ADMIN_PASSWORD is not set or shorter than ${MIN_ADMIN_PASSWORD_LENGTH} characters: the admin panel is locked.`);
   }

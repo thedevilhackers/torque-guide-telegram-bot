@@ -15,7 +15,7 @@ const can = (role) => (ROLE_RANK[state.user?.role] ?? 0) >= ROLE_RANK[role];
 // The menu, in groups. The third value is the least role that sees the section (staff otherwise).
 const NAV = [
   ["", [["dashboard", "Dashboard"]]],
-  ["Sales", [["orders", "Orders"], ["enquiries", "Enquiries"], ["franchise", "Franchise"], ["referrals", "Referrals"], ["referrers", "Refer & earn sign-ups"], ["mechanics", "Mechanics"]]],
+  ["Sales", [["orders", "Orders"], ["enquiries", "Enquiries"], ["whatsapp", "WhatsApp inbox"], ["waOffers", "WhatsApp offers", "manager"], ["franchise", "Franchise"], ["referrals", "Referrals"], ["referrers", "Refer & earn sign-ups"], ["mechanics", "Mechanics"]]],
   ["File service", [["files", "File orders"], ["payments", "Payments"], ["customers", "Customers"], ["tuneOptions", "Tune options"], ["creditPacks", "Credit packs"]]],
   ["Website", [["offers", "Offers"], ["products", "Products"], ["vehicles", "Vehicles"], ["ecus", "ECUs"], ["brands", "Brands"], ["services", "Services"], ["photos", "Photos"], ["franchisePackages", "Franchise packages"]]],
   ["Admin", [["settings", "Settings", "owner"], ["staff", "Staff", "owner"], ["activity", "Activity log", "manager"], ["trash", "Recycle bin", "manager"], ["backup", "Backup", "owner"]]]
@@ -1082,6 +1082,211 @@ async function viewMechanics(main, id) {
   if (open) detail(open);
 }
 
+
+// ---------- WhatsApp inbox and offers ----------
+
+const WA_STATUS_TICKS = { sent: "✓", delivered: "✓✓", read: "✓✓ read", failed: "Not delivered" };
+
+// WhatsApp's *bold* and _italic_, shown as they look on the phone. Text only, never HTML.
+function waText(text) {
+  return String(text)
+    .split(/(\*[^*\n]+\*|_[^_\n]+_)/)
+    .filter(Boolean)
+    .map((part) => (/^\*[^*]+\*$/.test(part) ? h("strong", { text: part.slice(1, -1) }) : /^_[^_]+_$/.test(part) ? h("em", { text: part.slice(1, -1) }) : document.createTextNode(part)));
+}
+let waRefresh = null;
+
+function waSetupCard(webhookUrl) {
+  return h("section", { class: "card" },
+    h("h2", { text: "WhatsApp isn't connected yet" }),
+    h("p", { class: "note", text: "The assistant needs four settings on the server (WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_APP_SECRET and WHATSAPP_VERIFY_TOKEN). The setup guide in outputs/marketing/WHATSAPP-ASSISTANT-SETUP.md walks through getting them from Meta." }),
+    h("p", { class: "note" }, "Webhook address to give Meta: ", h("code", { text: webhookUrl }))
+  );
+}
+
+async function viewWhatsapp(main, openId) {
+  clearInterval(waRefresh);
+  const data = await api("/api/admin/whatsapp");
+  if (!data.configured && !data.contacts.length) {
+    main.replaceChildren(pageHead("WhatsApp inbox", "Chats with customers on the WhatsApp assistant's number."), waSetupCard(data.webhookUrl));
+    return;
+  }
+  const status = [
+    data.assistantOn ? "The assistant answers automatically" : "The assistant is switched off: every message waits for the team",
+    data.aiEnabled ? "AI answers questions" : "AI is off: questions wait for the team"
+  ].join(" · ");
+  const testButton = can("owner") && data.configured
+    ? h("button", {
+        class: "btn",
+        type: "button",
+        text: "Send a test",
+        onclick: () =>
+          formModal({
+            title: "Send a test message",
+            fields: [{ name: "to", label: "Your WhatsApp number", placeholder: "91 98765 43210", help: "Sends Meta's hello_world template, to check the connection.", full: true }],
+            submitLabel: "Send",
+            onSubmit: async (values) => {
+              await api("/api/admin/whatsapp/test", { method: "POST", body: values });
+              toast("Test sent: check that phone");
+            }
+          })
+      })
+    : null;
+  const list = h("div", { class: "wa-list", role: "list" });
+  const thread = h("div", { class: "wa-thread" }, h("p", { class: "empty", text: data.contacts.length ? "Choose a chat." : "No chats yet. When customers message the WhatsApp number, they appear here." }));
+  let current = openId && data.contacts.some((contact) => contact.waId === openId) ? openId : "";
+
+  function drawList(contacts) {
+    list.replaceChildren(
+      ...contacts.map((contact) =>
+        h("button", { class: "wa-item", type: "button", role: "listitem", dataset: { wa: contact.waId }, "aria-current": contact.waId === current ? "true" : "false", onclick: () => open(contact.waId) },
+          h("span", { class: "wa-item-top" }, h("strong", { text: contact.name || `+${contact.waId}` }), h("span", { class: "sub", text: dateTime(contact.lastAt) })),
+          h("span", { class: "wa-item-text", text: contact.lastText }),
+          h("span", { class: "wa-item-tags" },
+            contact.needsReply ? pill("new", "Waiting for you") : null,
+            contact.botPaused ? pill("booked", "Team has it") : null,
+            contact.jobDoneAt ? pill("completed", "Job done") : null,
+            contact.optedOut ? pill("cancelled", "No offers") : null
+          )
+        )
+      )
+    );
+  }
+
+  async function act(action, message) {
+    try {
+      await api(`/api/admin/whatsapp/chats/${current}/action`, { method: "POST", body: { action } });
+      toast(message);
+      await refresh();
+      refreshBadges();
+    } catch (error) {
+      reportError(error);
+    }
+  }
+
+  async function open(waId, { keepDraft = false } = {}) {
+    current = waId;
+    history.replaceState(null, "", `#whatsapp/${waId}`);
+    const draft = keepDraft ? thread.querySelector("textarea")?.value ?? "" : "";
+    const { contact, inWindow, botPaused } = await api(`/api/admin/whatsapp/chats/${waId}`);
+    for (const item of list.querySelectorAll(".wa-item")) item.setAttribute("aria-current", String(item.dataset.wa === waId));
+    const messages = h("div", { class: "wa-messages" },
+      ...contact.messages.map((message) =>
+        h("div", { class: `wa-bubble wa-${message.dir}${message.by === "bot" ? " wa-bot" : ""}${message.status === "failed" ? " wa-failed" : ""}` },
+          h("p", {}, ...waText(message.text)),
+          h("span", { class: "wa-meta", text: [message.dir === "in" ? "" : message.by === "bot" ? "Assistant" : message.by.startsWith("staff:") ? message.by.slice(6) : message.by, dateTime(message.at), message.dir === "out" ? WA_STATUS_TICKS[message.status] ?? "" : "", message.error ?? ""].filter(Boolean).join(" · ") })
+        )
+      )
+    );
+    const box = h("textarea", { rows: 3, placeholder: inWindow ? "Type a reply…" : "More than 24 hours since their last message", disabled: !inWindow, "aria-label": "Reply" });
+    box.value = draft;
+    const send = h("button", { class: "btn btn-primary", type: "submit", text: "Send", disabled: !inWindow });
+    const form = h("form", { class: "wa-reply" }, box, send);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!box.value.trim()) return;
+      send.disabled = true;
+      try {
+        await api(`/api/admin/whatsapp/chats/${waId}/reply`, { method: "POST", body: { text: box.value } });
+        box.value = "";
+        toast("Sent");
+        await refresh();
+        refreshBadges();
+      } catch (error) {
+        reportError(error);
+      } finally {
+        send.disabled = false;
+      }
+    });
+    box.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) form.requestSubmit();
+    });
+    const actions = h("div", { class: "toolbar" },
+      contact.needsReply ? h("button", { class: "btn btn-small", type: "button", text: "Mark answered", onclick: () => act("done", "Marked as answered") }) : null,
+      botPaused
+        ? h("button", { class: "btn btn-small", type: "button", text: "Turn the assistant back on", onclick: () => act("resume", "The assistant answers this chat again") })
+        : h("button", { class: "btn btn-small", type: "button", text: "Pause the assistant", onclick: () => act("pause", "Paused for 12 hours") }),
+      h("button", { class: "btn btn-small", type: "button", text: contact.jobDoneAt ? "Job done again" : "Job done", title: "Starts the review request and service reminder", onclick: () => act("jobDone", "Marked job done: follow-ups are scheduled") }),
+      contact.optedOut
+        ? h("button", { class: "btn btn-small", type: "button", text: "Allow offers", onclick: () => act("optIn", "Offers allowed") })
+        : h("button", { class: "btn btn-small", type: "button", text: "Stop offers", onclick: () => act("optOut", "No more offers to this customer") })
+    );
+    thread.replaceChildren(
+      ...[h("div", { class: "wa-thread-head" },
+        h("div", {}, h("h2", { text: contact.name || `+${contact.waId}` }), h("span", { class: "sub", text: `+${contact.waId}${contact.jobDoneAt ? ` · job done ${dateTime(contact.jobDoneAt)}` : ""}` })),
+        actions
+      ),
+      messages,
+      inWindow ? null : h("p", { class: "note", text: "WhatsApp allows free replies only within 24 hours of the customer's last message. Send an approved template from WhatsApp offers, or wait for them to write." }),
+      form].filter(Boolean)
+    );
+    messages.scrollTop = messages.scrollHeight;
+  }
+
+  async function refresh() {
+    const fresh = await api("/api/admin/whatsapp");
+    drawList(fresh.contacts);
+    if (current) await open(current, { keepDraft: true });
+  }
+
+  main.replaceChildren(...[pageHead("WhatsApp inbox", status, testButton), data.configured ? null : waSetupCard(data.webhookUrl), h("div", { class: "wa-layout" }, list, thread)].filter(Boolean));
+  drawList(data.contacts);
+  if (current) await open(current);
+  // New messages appear without reloading, while this page is open.
+  waRefresh = setInterval(() => {
+    if (!document.body.contains(list)) return clearInterval(waRefresh);
+    if (document.activeElement?.tagName === "TEXTAREA" && document.activeElement.value) return;
+    refresh().catch(() => {});
+  }, 15000);
+}
+
+async function viewWaOffers(main) {
+  const data = await api("/api/admin/whatsapp/campaigns");
+  const fields = [
+    { name: "template", label: "Template name", placeholder: "diwali_offer", help: "Exactly as in WhatsApp Manager, after Meta has approved it." },
+    { name: "language", label: "Language code", placeholder: "en", help: "The template's language: en, hi or en_US." },
+    { name: "withName", label: "The template has {{1}} for the customer's first name", type: "checkbox", full: true },
+    { name: "audience", label: "Send to", type: "select", options: Object.entries(data.audiences).map(([key, label]) => [key, `${label} (${data.counts[key]})`]), full: true },
+    { name: "days", label: "Messaged in the last how many days", type: "number", min: "1", max: "365", step: "1", showIf: ["audience", "recent"] }
+  ];
+  const send = () =>
+    formModal({
+      title: "Send a WhatsApp offer",
+      fields,
+      values: { language: data.language || "en", audience: "all", days: 30, withName: false },
+      submitLabel: "Send",
+      onSubmit: async (values) => {
+        const { counts } = await api(`/api/admin/whatsapp/campaigns?days=${encodeURIComponent(values.days || 30)}`);
+        const count = counts[values.audience] ?? 0;
+        if (!(await confirmDialog(`Send “${values.template}” to ${count} ${count === 1 ? "person" : "people"}? Meta charges a small fee for each message.`, { confirmLabel: "Send", danger: false }))) throw new Error("Not sent.");
+        await api("/api/admin/whatsapp/campaigns", { method: "POST", body: values });
+        toast("Sending: the counts update below");
+        setTimeout(() => viewWaOffers(main), 1500);
+      }
+    });
+  const rows = data.campaigns;
+  main.replaceChildren(
+    ...[pageHead("WhatsApp offers", "Approved templates sent to customers who have messaged the WhatsApp number. Anyone who replied STOP is left out.", data.configured ? h("button", { class: "btn btn-primary", type: "button", text: "Send an offer", onclick: send }) : null),
+    data.configured ? null : waSetupCard(`${location.origin}/api/whatsapp/webhook`),
+    h("section", { class: "card" },
+      h("h2", { text: "Who can get offers" }),
+      h("p", { class: "note", text: `${data.counts.all} people have messaged and not opted out · ${data.counts.recent} in the last 30 days · ${data.counts.customers} customers with a job marked done.` }),
+      h("p", { class: "note", text: "Create templates in WhatsApp Manager (business.facebook.com → WhatsApp Manager → Message templates). Ready-made texts are in the setup guide." })
+    ),
+    dataTable(
+      [
+        { label: "Sent", cell: (campaign) => [dateTime(campaign.createdAt), h("span", { class: "sub", text: campaign.createdBy })] },
+        { label: "Template", cell: (campaign) => [campaign.template, h("span", { class: "sub", text: `${campaign.language}${campaign.withName ? " · with name" : ""}` })] },
+        { label: "To", cell: (campaign) => (campaign.audience === "recent" ? `Messaged in the last ${campaign.days} days` : data.audiences[campaign.audience] ?? campaign.audience) },
+        { label: "Progress", class: "num", cell: (campaign) => `${campaign.sent} sent${campaign.failed ? `, ${campaign.failed} failed` : ""} of ${campaign.total}` },
+        { label: "Status", cell: (campaign) => [pill(campaign.status === "done" ? "completed" : "new", campaign.status === "done" ? "Done" : "Sending"), campaign.errors?.length ? h("span", { class: "sub", text: campaign.errors.join(" · ") }) : null] }
+      ],
+      rows,
+      { empty: "No offers sent yet." }
+    )].filter(Boolean)
+  );
+}
+
 // ---------- Staff, activity log and recycle bin ----------
 
 const ROLE_HELP = {
@@ -1659,6 +1864,13 @@ const SETTINGS_SECTIONS = [
     { name: "alertEnquiries", label: "Alert me about new enquiries", type: "checkbox" },
     { name: "siteUrl", label: "Website address", full: true, placeholder: "https://…", help: "Adds an “Open in admin” button to alerts. Filled in automatically on Render." }
   ]],
+  ["WhatsApp assistant", [
+    { name: "waAssistantOn", label: "Let the assistant answer customers automatically", type: "checkbox", full: true, help: "When off, WhatsApp messages still arrive in the inbox and alert you, but nobody is answered automatically." },
+    { name: "waReviewTemplate", label: "Review request template", placeholder: "review_request", help: "Sent the day after you mark a job done in the WhatsApp inbox. The name of an approved template in WhatsApp Manager; empty turns it off." },
+    { name: "waReminderTemplate", label: "Service reminder template", placeholder: "service_reminder", help: "Sent some months after a job is done. Empty turns it off." },
+    { name: "waReminderMonths", label: "Send the service reminder after (months)", type: "number", step: "1", min: "1", max: "24" },
+    { name: "waTemplateLanguage", label: "Template language", placeholder: "en", help: "The language code the templates were approved in: en, hi or en_US." }
+  ]],
   ["Ads & tracking", [
     { name: "metaPixelId", label: "Meta Pixel ID", placeholder: "123456789012345", help: "Meta Events Manager → Data sources → your pixel. Lets Instagram and Facebook ads reach people again who visited the site or tapped WhatsApp." },
     { name: "googleAnalyticsId", label: "Google Analytics ID", placeholder: "G-ABC123XYZ9", help: "Google Analytics → Admin → Data streams → your website: the Measurement ID." },
@@ -2204,12 +2416,12 @@ async function viewPayments(main, id) {
 // ---------- Shell, routing and sign-in ----------
 
 // Sections whose menu entry shows how many new items wait.
-const BADGES = ["orders", "enquiries", "franchise", "referrals", "mechanics", "files", "payments"];
+const BADGES = ["orders", "enquiries", "whatsapp", "franchise", "referrals", "mechanics", "files", "payments"];
 
 async function refreshBadges() {
   try {
     const data = await api("/api/admin/dashboard");
-    state.badges = { orders: data.newOrders, enquiries: data.newEnquiries, franchise: data.newFranchiseLeads, referrals: data.newReferrals, mechanics: data.newMechanics, files: data.newFileOrders, payments: data.paymentsToCheck };
+    state.badges = { orders: data.newOrders, enquiries: data.newEnquiries, whatsapp: data.whatsappWaiting, franchise: data.newFranchiseLeads, referrals: data.newReferrals, mechanics: data.newMechanics, files: data.newFileOrders, payments: data.paymentsToCheck };
     for (const [section, count] of Object.entries(state.badges)) {
       const badge = document.querySelector(`[data-badge="${section}"]`);
       if (badge) {
@@ -2368,6 +2580,8 @@ async function route() {
     if (known === "dashboard") await viewDashboard(main);
     else if (known === "orders") await viewOrders(main, id);
     else if (known === "enquiries") await viewEnquiries(main, id);
+    else if (known === "whatsapp") await viewWhatsapp(main, id);
+    else if (known === "waOffers") await viewWaOffers(main);
     else if (known === "franchise") await viewFranchise(main, id);
     else if (known === "referrals") await viewReferrals(main, id);
     else if (known === "referrers") await viewReferrers(main, id);

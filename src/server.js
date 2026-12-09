@@ -1,18 +1,22 @@
 import { createServer } from "node:http";
 import { startAlerts } from "./alerts.js";
-import { config, optionalSettingWarnings } from "./config.js";
+import { config, optionalSettingWarnings, whatsappConfigured } from "./config.js";
 import { settings } from "./db.js";
 import { startAutoBackups } from "./backups.js";
 import { startFileCleanup } from "./file-service.js";
 import { startBot } from "./telegram-bot.js";
 import { sendText } from "./telegram.js";
 import { createApp } from "./web/app.js";
+import { createWhatsapp } from "./web/whatsapp-api.js";
 
 // Runs the website, the admin panel and the Telegram bot in one process, so they share one database.
 
 let botUsername = "";
 const sendAlert = config.telegramBotToken ? sendText : null;
-const server = createServer(createApp({ botUsername: () => botUsername, sendAlert }));
+const whatsapp = createWhatsapp();
+const server = createServer(createApp({ botUsername: () => botUsername, sendAlert, whatsapp }));
+// Review requests and service reminders on WhatsApp, checked every hour.
+if (whatsappConfigured()) whatsapp.outbound.startFollowUps();
 
 startFileCleanup();
 startAutoBackups();

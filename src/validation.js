@@ -75,6 +75,20 @@ function trackingId(value, label, pattern, example) {
   return id;
 }
 
+// WhatsApp message template names are lowercase letters, digits and underscores, as WhatsApp Manager
+// creates them; languages are codes such as en, hi or en_US.
+export function templateName(value, label) {
+  const name = text(value, label, { max: 512 });
+  if (name && !/^[a-z0-9_]+$/.test(name)) throw new InputError(`${label} must be the template's name exactly as in WhatsApp Manager: lowercase letters, numbers and underscores.`);
+  return name;
+}
+
+export function templateLanguage(value) {
+  const code = text(value, "Template language", { max: 10 }) || "en";
+  if (!/^[a-z]{2,3}(_[A-Z]{2})?$/.test(code)) throw new InputError("Template language must be a code such as en, hi or en_US.");
+  return code;
+}
+
 function upiId(value) {
   const id = text(value, "UPI ID", { max: 80 });
   if (id && !/^[A-Za-z0-9._-]{2,64}@[A-Za-z][A-Za-z0-9.-]{1,30}$/.test(id)) throw new InputError("UPI ID must look like name@bank, e.g. unityperformance@okaxis.");
@@ -329,7 +343,12 @@ export function validateSettings(input) {
     metaPixelId: trackingId(input.metaPixelId, "Meta Pixel ID", /^\d{10,20}$/, "a 15- or 16-digit number from Meta Events Manager"),
     googleAnalyticsId: trackingId(String(input.googleAnalyticsId ?? "").toUpperCase(), "Google Analytics ID", /^G-[A-Z0-9]{4,20}$/, "G-ABC123XYZ9"),
     googleAdsId: trackingId(String(input.googleAdsId ?? "").toUpperCase(), "Google Ads ID", /^AW-\d{6,15}$/, "AW-123456789"),
-    googleAdsLeadLabel: trackingId(input.googleAdsLeadLabel, "Google Ads conversion label", /^[A-Za-z0-9_-]{4,40}$/, "AbC-D_efGhIjKlMnOp")
+    googleAdsLeadLabel: trackingId(input.googleAdsLeadLabel, "Google Ads conversion label", /^[A-Za-z0-9_-]{4,40}$/, "AbC-D_efGhIjKlMnOp"),
+    waAssistantOn: bool(input.waAssistantOn),
+    waReviewTemplate: templateName(input.waReviewTemplate, "Review request template"),
+    waReminderTemplate: templateName(input.waReminderTemplate, "Service reminder template"),
+    waReminderMonths: Math.round(number(input.waReminderMonths ?? 6, "Service reminder after (months)", { min: 1, max: 24 })),
+    waTemplateLanguage: templateLanguage(input.waTemplateLanguage)
   };
 }
 

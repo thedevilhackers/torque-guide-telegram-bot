@@ -188,3 +188,26 @@ export function recordTelegramEnquiry(chatId, session) {
   if (created) events.emit("enquiry", enquiry);
   return enquiry;
 }
+
+// A visit request from the WhatsApp assistant. A second request from the same number within a day
+// updates the first instead of adding another, so the owner gets one alert per customer per day.
+export function recordWhatsappEnquiry({ waId, name, vehicleId, vehicleText = "", stage = 1, message }) {
+  const vehicle = vehicleId ? getVehicle(vehicleId) : null;
+  const chosen = vehicle && availableStages(vehicle).includes(stage) ? stage : 1;
+  const customer = { name: clean(name, 80) || "WhatsApp customer", phone: `+${String(waId).replace(/\D/g, "")}`, waId: String(waId) };
+  const snapshot = vehicle ? vehicleSnapshot(vehicle, chosen) : vehicleText ? { id: "", source: "ai", name: clean(vehicleText, 120) } : null;
+  const now = new Date().toISOString();
+  const { enquiry, created } = transact((data) => {
+    const dayAgo = Date.now() - 86_400_000;
+    const existing = data.enquiries.find((entry) => entry.source === "whatsapp" && entry.customer?.waId === customer.waId && Date.parse(entry.createdAt) > dayAgo);
+    if (existing) {
+      Object.assign(existing, { customer, vehicle: snapshot ?? existing.vehicle, message: clean(message, 600), updatedAt: now, status: existing.status === "closed" ? "new" : existing.status });
+      return { enquiry: existing, created: false };
+    }
+    const fresh = { id: randomUUID(), createdAt: now, updatedAt: now, status: "new", source: "whatsapp", customer, vehicle: snapshot, ecu: "", location: "", message: clean(message, 600), referralCode: "", notes: "" };
+    data.enquiries.unshift(fresh);
+    return { enquiry: fresh, created: true };
+  });
+  if (created) events.emit("enquiry", enquiry);
+  return { enquiry, created };
+}

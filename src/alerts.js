@@ -88,7 +88,7 @@ export function enquiryAlert(enquiry) {
   const ecu = ecuById(enquiry.ecu);
   const who = customer.name || (customer.username ? `@${customer.username}` : "Telegram customer");
   const lines = [
-    `🏁 <b>New Stage ${vehicle?.stage ?? 1} enquiry</b> · ${enquiry.source === "telegram" ? "Telegram bot" : "website"}`,
+    `🏁 <b>New Stage ${vehicle?.stage ?? 1} enquiry</b> · ${{ telegram: "Telegram bot", whatsapp: "WhatsApp assistant" }[enquiry.source] ?? "website"}`,
     vehicle ? `🚗 ${h(vehicle.name)}${vehicle.years ? ` (${h(vehicle.years)})` : ""}${vehicle.source === "ai" ? " · AI estimate" : ""}` : null,
     vehicle?.target ? `⚡ ${vehicle.stock.hp} → ${vehicle.target.hp} hp · ${vehicle.stock.nm} → ${vehicle.target.nm} Nm` : null,
     ecu ? `🧾 ECU: ${h(ecu.id === "unknown" ? "Not sure" : ecu.title)}` : null,
@@ -169,6 +169,14 @@ export function mechanicAlert(mechanic) {
   return { text: fit(lines.filter((line) => line !== null).join("\n")), buttons: contactButtons({ name: mechanic.name, phone: mechanic.phone }, `mechanics/${mechanic.id}`) };
 }
 
+// A WhatsApp customer the assistant has handed to the team (asked for a person, sent a photo or voice
+// note, or asked something it couldn't answer).
+export function whatsappChatAlert({ waId, name, reason, text }) {
+  const lines = [`💬 <b>WhatsApp: ${h(name || `+${waId}`)}</b> ${h(reason)}`, text ? `“${h(text)}”` : null, `📱 +${h(waId)}`, "", "Reply from the admin panel's WhatsApp inbox."];
+  const admin = adminLink(`whatsapp/${waId}`);
+  return { text: fit(lines.filter((line) => line !== null).join("\n")), buttons: admin ? [[{ text: "💬 Open the chat", url: admin }]] : undefined };
+}
+
 export async function broadcast({ text, buttons }, send = sendText) {
   let sent = 0;
   for (const chat of alertChats()) {
@@ -203,7 +211,9 @@ export function startAlerts({ send = sendText } = {}) {
   const onMechanic = safely(() => settings().alertEnquiries, mechanicAlert, send);
   const onFileOrder = safely(() => settings().alertFiles, fileOrderAlert, send);
   const onPayment = safely(() => settings().alertFiles, paymentAlert, send);
+  const onWhatsapp = safely(() => settings().alertEnquiries, whatsappChatAlert, send);
   events.on("order", onOrder);
+  events.on("whatsappChat", onWhatsapp);
   events.on("enquiry", onEnquiry);
   events.on("franchise", onFranchise);
   events.on("referrer", onReferrer);
@@ -218,5 +228,6 @@ export function startAlerts({ send = sendText } = {}) {
     events.off("mechanic", onMechanic);
     events.off("fileOrder", onFileOrder);
     events.off("creditPayment", onPayment);
+    events.off("whatsappChat", onWhatsapp);
   };
 }

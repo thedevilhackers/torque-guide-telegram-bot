@@ -478,7 +478,14 @@ export const DEFAULT_SETTINGS = {
   metaPixelId: "",
   googleAnalyticsId: "",
   googleAdsId: "",
-  googleAdsLeadLabel: ""
+  googleAdsLeadLabel: "",
+  // WhatsApp assistant (Settings → WhatsApp assistant). Template names are the ones approved in
+  // WhatsApp Manager; empty means that follow-up is off.
+  waAssistantOn: true,
+  waReviewTemplate: "",
+  waReminderTemplate: "",
+  waReminderMonths: 6,
+  waTemplateLanguage: "en"
 };
 
 // What a tuning file order can include, priced in credits (up to two decimals), following the
@@ -758,6 +765,10 @@ export function seedData(envSettings = {}) {
     creditPurchases: [],
     fileOrders: [],
     nextFileOrderNumber: 1001,
-    nextPurchaseNumber: 1001
+    nextPurchaseNumber: 1001,
+    // WhatsApp assistant: everyone who has messaged the business number, with their chat, and the
+    // offers sent from the admin panel.
+    waContacts: [],
+    waCampaigns: []
   };
 }

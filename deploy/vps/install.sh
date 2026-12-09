@@ -105,6 +105,11 @@ TELEGRAM_BOT_TOKEN=$3
 OPENAI_API_KEY=$4
 # Most AI requests a day across all customers (default 400).
 AI_DAILY_LIMIT=
+# WhatsApp assistant (optional): all four from your Meta app. See WHATSAPP-ASSISTANT-SETUP.md.
+WHATSAPP_TOKEN=
+WHATSAPP_PHONE_NUMBER_ID=
+WHATSAPP_APP_SECRET=
+WHATSAPP_VERIFY_TOKEN=
 EOF
 }
 

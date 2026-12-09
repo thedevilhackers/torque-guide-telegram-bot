@@ -16,6 +16,7 @@ import { slugify, validateBrand, validateCreditPack, validateEcu, validateFranch
 import { adminEnabled, checkCredentials, currentAdmin, endSession, endSessionsFor, startSession } from "./auth.js";
 import { registerFileAdminRoutes } from "./file-admin-api.js";
 import { HttpError, rateLimiter, readJson, sameOrigin, sendJson } from "./http.js";
+import { registerWhatsappAdmin } from "./whatsapp-api.js";
 
 export const UPLOAD_DIR = join(DATA_DIR, "uploads");
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -108,6 +109,7 @@ function dashboard(data) {
     newReferrals: data.referrals.filter((entry) => entry.status === "pending").length,
     todo: todoList(data),
     newMechanics: data.mechanics.filter((entry) => entry.status === "pending").length,
+    whatsappWaiting: (data.waContacts ?? []).filter((contact) => contact.needsReply).length,
     enquiries30: data.enquiries.filter((enquiry) => Date.parse(enquiry.createdAt) >= now - 30 * day).length,
     lowStock: data.products.filter((product) => product.active && product.stock !== null && product.stock <= 3).map(({ id, name, stock }) => ({ id, name, stock })),
     daily,
@@ -124,6 +126,7 @@ function todoList(data) {
   return [
     { section: "orders", label: "New shop orders to confirm", count: data.orders.filter((order) => order.status === "new").length },
     { section: "enquiries", label: "New enquiries to answer", count: data.enquiries.filter((enquiry) => enquiry.status === "new").length },
+    { section: "whatsapp", label: "WhatsApp chats waiting for a reply", count: (data.waContacts ?? []).filter((contact) => contact.needsReply).length },
     { section: "files", label: "File orders waiting", count: data.fileOrders.filter((order) => order.status === "submitted").length },
     { section: "payments", label: "UPI payments to check", count: data.creditPurchases.filter((purchase) => purchase.status === "submitted").length },
     { section: "franchise", label: "New franchise applications", count: data.franchiseLeads.filter((lead) => lead.status === "new").length },
@@ -164,7 +167,7 @@ const PEOPLE_CHECKS = {
 
 function validEnquiry(enquiry) {
   return (
-    isDate(enquiry.createdAt) && ENQUIRY_STATUSES.includes(enquiry.status) && ["website", "telegram"].includes(enquiry.source) &&
+    isDate(enquiry.createdAt) && ENQUIRY_STATUSES.includes(enquiry.status) && ["website", "telegram", "whatsapp"].includes(enquiry.source) &&
     enquiry.customer && typeof enquiry.customer === "object" && (enquiry.vehicle === null || isText(enquiry.vehicle?.name))
   );
 }
@@ -238,6 +241,11 @@ function cleanBackup(backup) {
     orders: backup.orders,
     enquiries: backup.enquiries,
     alertChats,
+    // WhatsApp chats and offers come back when they look right; a damaged entry is left out.
+    waContacts: (Array.isArray(backup.waContacts) ? backup.waContacts : []).filter(
+      (contact) => contact && /^\d{6,15}$/.test(String(contact.waId)) && Array.isArray(contact.messages) && isDate(contact.createdAt) && contact.state && typeof contact.state === "object"
+    ),
+    waCampaigns: (Array.isArray(backup.waCampaigns) ? backup.waCampaigns : []).filter((campaign) => campaign && isText(campaign.id) && isDate(campaign.createdAt) && isText(campaign.template)),
     nextOrderNumber: Math.max(Number.isInteger(backup.nextOrderNumber) ? backup.nextOrderNumber : 0, highest + 1),
     nextFileOrderNumber: counter("nextFileOrderNumber", "fileOrders", "TF"),
     nextPurchaseNumber: counter("nextPurchaseNumber", "creditPurchases", "CR")
@@ -264,7 +272,7 @@ function cleanFileService(backup) {
 
 // sendAlert delivers a Telegram message; it is null when the bot isn't configured.
 // fetchImpl replaces Razorpay's API in tests.
-export function registerAdminRoutes(route, { botUsername = () => "", sendAlert = null, fetchImpl } = {}) {
+export function registerAdminRoutes(route, { botUsername = () => "", sendAlert = null, fetchImpl, whatsapp } = {}) {
   const loginFailures = rateLimiter({ windowMs: 15 * 60_000, max: 5 });
 
   // Every admin request needs a session; changes also need the admin panel's header and origin,
@@ -732,6 +740,10 @@ export function registerAdminRoutes(route, { botUsername = () => "", sendAlert =
   // ---------- Search everything ----------
 
   admin("GET", "/api/admin/search", ({ url }) => ({ results: searchAll(db(), url.searchParams.get("q") ?? "") }));
+
+  // ---------- WhatsApp inbox and offers ----------
+
+  if (whatsapp) registerWhatsappAdmin(admin, whatsapp);
 }
 
 // Statuses a bulk change can set, per section. Staff may bulk-change only the first three.
