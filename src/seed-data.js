@@ -473,7 +473,12 @@ export const DEFAULT_SETTINGS = {
   mechanicsOpen: true,
   // Maintenance mode: the public pages show a short notice; signed-in admins still see the site.
   maintenanceMode: false,
-  maintenanceMessage: "We're updating the website. Please check back soon, or message us on WhatsApp."
+  maintenanceMessage: "We're updating the website. Please check back soon, or message us on WhatsApp.",
+  // Ad tracking (Settings → Ads & tracking). Empty means off: nothing is loaded.
+  metaPixelId: "",
+  googleAnalyticsId: "",
+  googleAdsId: "",
+  googleAdsLeadLabel: ""
 };
 
 // What a tuning file order can include, priced in credits (up to two decimals), following the

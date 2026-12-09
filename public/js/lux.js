@@ -1,6 +1,10 @@
 // Shared by the home page and the tuning file service: the menu, reveal-on-scroll, and the
 // business details from the admin panel's settings.
 
+import { startTracking, track } from "./track.js";
+
+export { track };
+
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 export const digits = (value) => String(value ?? "").replace(/\D/g, "");
@@ -83,6 +87,7 @@ export async function applySettings() {
   } catch {
     return null;
   }
+  startTracking(settings);
   for (const element of $$("[data-setting]")) {
     const value = settings[element.dataset.setting];
     if (value) element.textContent = value;

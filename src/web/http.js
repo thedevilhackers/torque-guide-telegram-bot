@@ -25,9 +25,44 @@ export const CONTENT_TYPES = {
   ".webmanifest": "application/manifest+json"
 };
 
+// Hosts the Meta Pixel and Google tag load from and report to, allowed only while their IDs are set
+// (see public/js/track.js), and never on the admin panel. Lists from Meta's and Google's CSP guides.
+const TRACKING_HOSTS = {
+  meta: {
+    "script-src": ["https://connect.facebook.net"],
+    "img-src": ["https://www.facebook.com"],
+    "connect-src": ["https://www.facebook.com", "https://connect.facebook.net"]
+  },
+  google: {
+    "script-src": ["https://*.googletagmanager.com", "https://www.googleadservices.com", "https://www.google.com", "https://googleads.g.doubleclick.net"],
+    "img-src": ["https://*.google-analytics.com", "https://*.googletagmanager.com", "https://googleads.g.doubleclick.net", "https://www.google.com", "https://www.google.co.in"],
+    "connect-src": ["https://*.google-analytics.com", "https://*.analytics.google.com", "https://*.googletagmanager.com", "https://pagead2.googlesyndication.com", "https://www.googleadservices.com", "https://googleads.g.doubleclick.net", "https://www.google.com", "https://www.google.co.in"],
+    "frame-src": ["https://td.doubleclick.net", "https://www.googletagmanager.com"]
+  }
+};
+
+export function contentSecurityPolicy({ meta = false, google = false } = {}) {
+  const policy = {
+    "default-src": ["'self'"],
+    "img-src": ["'self'", "data:", "blob:"],
+    "style-src": ["'self'", "'unsafe-inline'"],
+    "script-src": ["'self'"],
+    "connect-src": ["'self'"],
+    "font-src": ["'self'"],
+    "frame-src": ["'self'"],
+    "object-src": ["'none'"],
+    "base-uri": ["'self'"],
+    "form-action": ["'self'"],
+    "frame-ancestors": ["'none'"]
+  };
+  for (const [enabled, hosts] of [[meta, TRACKING_HOSTS.meta], [google, TRACKING_HOSTS.google]]) {
+    if (!enabled) continue;
+    for (const [directive, list] of Object.entries(hosts)) policy[directive].push(...list);
+  }
+  return Object.entries(policy).map(([directive, list]) => `${directive} ${list.join(" ")}`).join("; ");
+}
+
 const SECURITY_HEADERS = {
-  "Content-Security-Policy":
-    "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "strict-origin-when-cross-origin",
   "X-Frame-Options": "DENY",
@@ -37,7 +72,9 @@ const SECURITY_HEADERS = {
 
 export const isHttps = (req) => req.headers["x-forwarded-proto"] === "https" || Boolean(req.socket.encrypted);
 
-export function applySecurityHeaders(req, res) {
+// tracking says which ad tags the page may load ({ meta, google }); the default allows none.
+export function applySecurityHeaders(req, res, tracking = {}) {
+  res.setHeader("Content-Security-Policy", contentSecurityPolicy(tracking));
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
   if (isHttps(req)) res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
 }

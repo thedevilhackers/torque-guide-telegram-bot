@@ -1,5 +1,5 @@
 import { dynoChart } from "./chart.js";
-import { $, $$, api, bootPage, h, loadProducts, observeReveals, offerCard, productCard, reducedMotion, savedReferral, whatsappUrl } from "./common.js";
+import { $, $$, api, bootPage, h, loadProducts, observeReveals, offerCard, productCard, reducedMotion, savedReferral, track, whatsappUrl } from "./common.js";
 import { icon } from "./icons.js";
 
 const STORY_VEHICLE = "vw_golf7_gti";
@@ -137,6 +137,12 @@ async function identifyWithAi(query, container) {
 
 let searchTimer;
 let searchToken = 0;
+// One search event per pause in typing, not one per letter.
+let searchTrackTimer;
+function trackSearch(query) {
+  clearTimeout(searchTrackTimer);
+  searchTrackTimer = setTimeout(() => track("search", { query }), 1500);
+}
 async function search(query) {
   const token = ++searchToken;
   for (const chip of $$(".chip", finder.chips)) chip.setAttribute("aria-pressed", "false");
@@ -144,6 +150,7 @@ async function search(query) {
   const { vehicles } = await api(trimmed ? `/api/vehicles?q=${encodeURIComponent(trimmed)}` : "/api/vehicles?limit=6");
   if (token !== searchToken) return;
   showResults(trimmed ? vehicles : vehicles.slice(0, 6), trimmed);
+  if (trimmed.length >= 3) trackSearch(trimmed);
 }
 
 finder.input.addEventListener("input", () => {
@@ -200,6 +207,7 @@ function renderPanel({ vehicle, curves }, { scroll = true, query } = {}) {
   const panel = finder.panel;
   panel.hidden = false;
   const name = `${vehicle.brand} ${vehicle.model} ${vehicle.generation}`.trim();
+  track("view_car", { name });
   const meta = [vehicle.engine, [FUEL_LABEL[vehicle.fuel], ASPIRATION_LABEL[vehicle.aspiration]].filter(Boolean).join(" "), vehicle.years].filter(Boolean).join(" · ");
   const eyebrow = h("p", { class: "eyebrow", text: "Stage 1 estimate" });
   const head = h("header", { class: "vehicle-head" }, eyebrow, h("h3", { text: name }), h("p", { class: "meta", text: meta }));
@@ -317,6 +325,7 @@ function openEnquiry(vehicle, query, current = { stage: 1, ...vehicle.stage1 }) 
           ...(vehicle.source === "catalog" ? { vehicleId: vehicle.id } : { vehicleText: `${vehicle.brand} ${vehicle.model} ${vehicle.generation} ${vehicle.engine}`.trim() || query })
         }
       });
+      track("lead", { form: "enquiry" });
       inner.replaceChildren(
         h("div", { class: "success" },
           h("div", { class: "success-icon", text: "✓", "aria-hidden": "true" }),

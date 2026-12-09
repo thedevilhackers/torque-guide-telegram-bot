@@ -67,6 +67,14 @@ function httpsUrl(value, label) {
   return url;
 }
 
+// IDs for ad tracking, each checked against the format its dashboard shows, so a typo can't break the
+// site's security policy or load a script from somewhere else.
+function trackingId(value, label, pattern, example) {
+  const id = text(value, label, { max: 40 }).replace(/\s+/g, "");
+  if (id && !pattern.test(id)) throw new InputError(`${label} should look like ${example}.`);
+  return id;
+}
+
 function upiId(value) {
   const id = text(value, "UPI ID", { max: 80 });
   if (id && !/^[A-Za-z0-9._-]{2,64}@[A-Za-z][A-Za-z0-9.-]{1,30}$/.test(id)) throw new InputError("UPI ID must look like name@bank, e.g. unityperformance@okaxis.");
@@ -317,7 +325,11 @@ export function validateSettings(input) {
     instagram: httpsUrl(input.instagram, "Instagram"),
     facebook: httpsUrl(input.facebook, "Facebook"),
     tiktok: httpsUrl(input.tiktok, "TikTok"),
-    youtube: httpsUrl(input.youtube, "YouTube")
+    youtube: httpsUrl(input.youtube, "YouTube"),
+    metaPixelId: trackingId(input.metaPixelId, "Meta Pixel ID", /^\d{10,20}$/, "a 15- or 16-digit number from Meta Events Manager"),
+    googleAnalyticsId: trackingId(String(input.googleAnalyticsId ?? "").toUpperCase(), "Google Analytics ID", /^G-[A-Z0-9]{4,20}$/, "G-ABC123XYZ9"),
+    googleAdsId: trackingId(String(input.googleAdsId ?? "").toUpperCase(), "Google Ads ID", /^AW-\d{6,15}$/, "AW-123456789"),
+    googleAdsLeadLabel: trackingId(input.googleAdsLeadLabel, "Google Ads conversion label", /^[A-Za-z0-9_-]{4,40}$/, "AbC-D_efGhIjKlMnOp")
   };
 }
 

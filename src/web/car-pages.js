@@ -154,7 +154,7 @@ export function renderCarPage(req, slug) {
   const main = `
     <section class="container tools-hero city-hero" aria-labelledby="car-title">
       <p class="eyebrow reveal"><a href="${CARS_PATH}">Cars we tune</a> · ${escapeHtml(vehicle.brand)}</p>
-      <h1 class="headline reveal" id="car-title">${escapeHtml(label)} tuning in Ranchi.</h1>
+      <h1 class="headline reveal" id="car-title" data-car-name="${escapeHtml(label)}">${escapeHtml(label)} tuning in Ranchi.</h1>
       <p class="lead reveal">A Stage 1 ECU remap takes the ${escapeHtml(`${vehicle.engine} ${FUEL[vehicle.fuel] ?? ""}`.trim())} from ${vehicle.stock.hp} to ${s1.hp} hp and from ${vehicle.stock.nm} to ${s1.nm} Nm, estimated for a healthy, standard car. Done at our workshop in Argora, Ranchi.</p>
       <div class="cta-row reveal" data-car-actions>
         ${book ? `<a class="btn btn-whatsapp" href="${escapeHtml(book)}" target="_blank" rel="noopener" data-track="book">Book on WhatsApp</a>` : ""}

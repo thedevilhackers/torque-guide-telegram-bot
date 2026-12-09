@@ -1,4 +1,4 @@
-import { $, api, bootPage, h, observeReveals, whatsappUrl } from "./common.js";
+import { $, api, bootPage, h, observeReveals, track, whatsappUrl } from "./common.js";
 
 // /mechanics: approved mechanics by area and skill, booked through the workshop on WhatsApp, and
 // the sign-up form for mechanics.
@@ -70,6 +70,7 @@ form.addEventListener("submit", async (event) => {
   button.disabled = true;
   try {
     await api("/api/mechanics", { method: "POST", body: values });
+    track("lead", { form: "mechanic" });
     form.hidden = true;
     $("[data-mechanic-done]").hidden = false;
   } catch (failure) {

@@ -1,7 +1,7 @@
 // The tuning file service: sign in or create an account, upload an original ECU read and order a
 // tune with credits, buy credits, and download finished files. Screens follow the address's hash:
 // #files (default), #new, #credits, #account, #signin, #register and #reset=<token>.
-import { $, applySettings, h, observeReveals, setupNav, toast, whatsappUrl } from "./lux.js";
+import { $, applySettings, h, observeReveals, setupNav, toast, track, whatsappUrl } from "./lux.js";
 
 setupNav();
 applySettings();
@@ -177,6 +177,7 @@ function authPanel(mode) {
     busy(submit, async () => {
       const { customer } = await api(`/api/portal/${mode === "signin" ? "login" : "register"}`, { method: "POST", body: values });
       state.customer = customer;
+      if (mode === "register") track("signup");
       toast(mode === "signin" ? `Welcome back, ${customer.name.split(" ")[0]}.` : "Your account is ready.");
       go(mode === "register" ? "#credits" : "#files");
     }, error);

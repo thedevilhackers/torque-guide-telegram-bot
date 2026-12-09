@@ -15,7 +15,9 @@ import { HttpError, rateLimiter, readJson, sameOrigin, sendBuffer } from "./http
 
 const PUBLIC_SETTINGS = [
   "businessName", "tagline", "heroTitle", "heroSubtitle", "heroImage", "announcement", "currency", "shopNote", "deliveryFee", "whatsappNumber",
-  "phone", "email", "address", "latitude", "longitude", "hours", "instagram", "facebook", "tiktok", "youtube", "stage2Note", "stage3Note"
+  "phone", "email", "address", "latitude", "longitude", "hours", "instagram", "facebook", "tiktok", "youtube", "stage2Note", "stage3Note",
+  // Ad tracking IDs are public by design: they appear in every page that loads the pixel or tag.
+  "metaPixelId", "googleAnalyticsId", "googleAdsId", "googleAdsLeadLabel"
 ];
 
 // The "Our work" gallery shows the newest photos; older ones stay in the admin panel.

@@ -1,4 +1,4 @@
-import { $, api, bootPage, h, observeReveals, whatsappUrl } from "./common.js";
+import { $, api, bootPage, h, observeReveals, track, whatsappUrl } from "./common.js";
 
 // The franchise page: packages and "good to know" from the admin panel, and the application form.
 const { site } = await bootPage();
@@ -70,6 +70,7 @@ form.addEventListener("submit", async (event) => {
   button.disabled = true;
   try {
     const { whatsappUrl: link } = await api("/api/franchise", { method: "POST", body: values });
+    track("lead", { form: "franchise" });
     form.hidden = true;
     const done = $("[data-franchise-done]");
     if (link) $("[data-franchise-done-actions]").replaceChildren(h("a", { class: "btn btn-whatsapp", href: link, target: "_blank", rel: "noopener", text: "Send on WhatsApp" }));

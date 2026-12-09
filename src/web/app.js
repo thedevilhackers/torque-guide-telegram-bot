@@ -21,6 +21,7 @@ const PAGES = {
   "/refer": "refer.html",
   "/mechanics": "mechanics.html",
   "/tools": "tools.html",
+  "/privacy": "privacy.html",
   "/admin": "admin/index.html"
 };
 const UPLOAD_FILE = /^\/uploads\/([a-f0-9]{32}\.(png|jpg|webp))$/;
@@ -80,6 +81,13 @@ function sendHtml(req, res, page) {
   sendBuffer(res, 200, html, CONTENT_TYPES[".html"], { ETag: etag, "Cache-Control": "no-cache" });
 }
 
+// Public pages may load the ad tags whose IDs are set; the admin panel and the API never do.
+function trackingFor(pathname) {
+  if (/^\/(admin|api)(\/|$)/.test(pathname)) return {};
+  const current = settings();
+  return { meta: Boolean(current.metaPixelId), google: Boolean(current.googleAnalyticsId || current.googleAdsId) };
+}
+
 // Handlers return a value to send it as JSON, or write to res themselves.
 // ai and fetchImpl (Razorpay's API) are replaced in tests.
 export function createApp({ botUsername = () => "", sendAlert = null, ai, fetchImpl } = {}) {
@@ -101,8 +109,8 @@ export function createApp({ botUsername = () => "", sendAlert = null, ai, fetchI
   route("GET", "/sitemap.xml", ({ req, res }) => sendBuffer(res, 200, Buffer.from(sitemapXml(req)), "application/xml; charset=utf-8", { "Cache-Control": "public, max-age=3600" }));
 
   return async function app(req, res) {
-    applySecurityHeaders(req, res);
     const url = new URL(req.url ?? "/", "http://localhost");
+    applySecurityHeaders(req, res, trackingFor(url.pathname));
     let pathname = null;
     try {
       pathname = decodeURIComponent(url.pathname);

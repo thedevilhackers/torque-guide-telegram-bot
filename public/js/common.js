@@ -1,5 +1,8 @@
 // Shared by the home and shop pages: API access, settings, navigation, reveal-on-scroll and the bag.
 import { productArt } from "./icons.js";
+import { startTracking, track } from "./track.js";
+
+export { track };
 
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -77,6 +80,7 @@ function applySettings({ settings }) {
     if (value) element.textContent = value;
   }
   for (const element of $$("[data-year]")) element.textContent = new Date().getFullYear();
+  if (settings.whatsappNumber) for (const link of $$("[data-whatsapp-link]")) link.href = whatsappUrl(settings.whatsappNumber, `Hello ${settings.businessName}, `);
   if (settings.announcement) {
     for (const ribbon of $$("[data-announcement]")) {
       ribbon.textContent = settings.announcement;
@@ -355,6 +359,7 @@ function setupBag(site) {
         });
         bag.clear();
         productsPromise = undefined;
+        track("order", { value: result.order?.total, currency: result.order?.currency });
         renderSuccess(result);
       } catch (failure) {
         error.textContent = failure.message;
@@ -447,6 +452,7 @@ export async function bootPage() {
   setupNav();
   observeReveals();
   const site = await loadSite();
+  startTracking(site.settings);
   applySettings(site);
   addWhatsappButton(site.settings);
   const bagUi = setupBag(site);

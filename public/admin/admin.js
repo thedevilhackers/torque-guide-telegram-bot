@@ -1659,6 +1659,12 @@ const SETTINGS_SECTIONS = [
     { name: "alertEnquiries", label: "Alert me about new enquiries", type: "checkbox" },
     { name: "siteUrl", label: "Website address", full: true, placeholder: "https://…", help: "Adds an “Open in admin” button to alerts. Filled in automatically on Render." }
   ]],
+  ["Ads & tracking", [
+    { name: "metaPixelId", label: "Meta Pixel ID", placeholder: "123456789012345", help: "Meta Events Manager → Data sources → your pixel. Lets Instagram and Facebook ads reach people again who visited the site or tapped WhatsApp." },
+    { name: "googleAnalyticsId", label: "Google Analytics ID", placeholder: "G-ABC123XYZ9", help: "Google Analytics → Admin → Data streams → your website: the Measurement ID." },
+    { name: "googleAdsId", label: "Google Ads ID", placeholder: "AW-123456789", help: "Google Ads → Goals → Conversions → your lead conversion → Tag setup: the Conversion ID." },
+    { name: "googleAdsLeadLabel", label: "Google Ads conversion label", placeholder: "AbC-D_efGhIjKlMnOp", help: "From the same place, the Conversion label. Each WhatsApp tap and enquiry then counts as a conversion. Leave all four empty to turn tracking off." }
+  ]],
   ["Social links", [
     { name: "instagram", label: "Instagram", placeholder: "https://instagram.com/…" },
     { name: "facebook", label: "Facebook", placeholder: "https://facebook.com/…" },

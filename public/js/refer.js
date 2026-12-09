@@ -1,4 +1,4 @@
-import { $, api, bootPage, h, whatsappUrl } from "./common.js";
+import { $, api, bootPage, h, track, whatsappUrl } from "./common.js";
 
 // /refer: sign up for a code, share it, and check what it has earned.
 const { site } = await bootPage();
@@ -61,6 +61,7 @@ form.addEventListener("submit", async (event) => {
   button.disabled = true;
   try {
     const { code, existing } = await api("/api/refer", { method: "POST", body: values });
+    if (!existing) track("lead", { form: "referral" });
     showCode(code, existing);
   } catch (failure) {
     showError(error, failure.message);

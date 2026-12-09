@@ -3368,3 +3368,44 @@ body.theme-light .nav {
     font-size: 13px;
   }
 }
+
+/* ---------- Text pages (privacy) ---------- */
+
+.prose {
+  max-width: 760px;
+  color: var(--text-2);
+  font-size: 17px;
+  line-height: 1.6;
+}
+
+.prose h2 {
+  margin: 40px 0 12px;
+  color: var(--text);
+  font-size: 24px;
+  letter-spacing: -0.02em;
+}
+
+.prose h2:first-child {
+  margin-top: 0;
+}
+
+.prose p {
+  margin: 0 0 14px;
+}
+
+.prose ul {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.prose li + li {
+  margin-top: 10px;
+}
+
+.prose strong {
+  color: var(--text);
+}
+
+.prose a {
+  color: var(--link);
+}
