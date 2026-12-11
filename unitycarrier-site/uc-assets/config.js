@@ -24,9 +24,6 @@ window.UC_CONFIG = {
   // Telegram bot username, without the @.
   telegramBot: "UNITYPAYMENT_BOT",
 
-  // Support email shown on the website.
-  supportEmail: "support@unitycarrier.com",
-
   // SIP server customers put in their phone, softphone or PBX.
   sipServer: "unitycarrier.com",
   sipPort: "5060",

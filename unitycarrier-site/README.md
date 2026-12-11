@@ -5,7 +5,7 @@ The public website for Unity Carrier: a home page, a login page, a sign-up page 
 | Page | Address | What it does |
 | --- | --- | --- |
 | Home | `/` | What Unity Carrier is, founded 2020, based in the United States, how to use it, FAQ. Four quick boxes at the top: **Log in**, **Create account**, **Top up**, **Webphone**. |
-| Log in | `/login/` | Logs in to MagnusBilling and opens the customer panel. Includes **Forgot password?** |
+| Log in | `/login/` | Logs in to MagnusBilling and opens the customer panel. **Forgot password?** opens the Telegram bot's password reset. |
 | Create account | `/signup/` | Creates a MagnusBilling account and SIP line, using MagnusBilling's own sign-up. |
 | Webphone | `/webphone/` | Makes and takes calls in the browser over WebRTC, with a dial pad, mute, hold, in-call keypad, incoming calls and recent calls. |
 
@@ -42,14 +42,15 @@ MagnusBilling's old `index.php` (which redirects to the panel) stays in place. A
 
 ## Settings
 
-Edit `/var/www/html/uc-assets/config.js` on the server. You can change the panel path, payment page, terms link, Telegram bot, support email, SIP server shown to customers, and the webphone server. Changes show after a page refresh.
+Edit `/var/www/html/uc-assets/config.js` on the server. You can change the panel path, payment page, terms link, Telegram bot, SIP server shown to customers, and the webphone server. Changes show after a page refresh.
 
 ## What MagnusBilling needs
 
 - **Login** uses `index.php/authentication/login`, with the same password hashing and security (CSRF) token as the panel. Two-step login with Google Authenticator still works: the panel asks for the code after it opens.
-- **Sign-up** uses `index.php/signup/add`. In MagnusBilling, **Configuration → Config**, `enable_signup` must be `1`, and at least one plan must have **Signup = Yes**. With one plan, the form uses it without asking; with several, customers choose. MagnusBilling creates the account (waiting for email confirmation) and a SIP line with the same username and password.
-- **Activation in Telegram.** New customers type their Telegram username on the sign-up form. After MagnusBilling creates the account, the page logs it in and asks the payment gateway's panel add-on (`/pay/panel/`, setting `panelAddonPath`) for a one-time link `t.me/<bot>?start=a_…`. In Telegram the customer presses **Start**, then **✅ Activate my account**. The bot activates the account, connects that chat to it and tells the admins. The link works once, for 7 days, and only from the Telegram username typed on the form. The page shows "Activated in Telegram" by itself. This needs the gateway version with sign-up activation and Telegram turned on in it. Without it, the page shows the email-link instructions instead, and the email link always works too. Set `panelAddonPath: ""` to hide the Telegram field.
-- **Forgot password** uses `index.php/authentication/forgetPassword`. MagnusBilling's SMTP settings must work for these emails, and for the sign-up confirmation email.
+- **Sign-up** uses `index.php/signup/add`. In MagnusBilling, **Configuration → Config**, `enable_signup` must be `1`, and at least one plan must have **Signup = Yes**. With one plan, the form uses it without asking; with several, customers choose. MagnusBilling creates the account (status pending) and a SIP line with the same username and password. MagnusBilling requires an email address on every account, so the form still asks for one, but the site sends no email.
+- **Activation in Telegram.** New customers type their Telegram username on the sign-up form. After MagnusBilling creates the account, the page logs it in and asks the payment gateway's panel add-on (`/pay/panel/`, setting `panelAddonPath`) for a one-time link `t.me/<bot>?start=a_…`. In Telegram the customer presses **Start**, then **✅ Activate my account**. The bot activates the account, connects that chat to it and tells the admins. The link works once, for 7 days, and only from the Telegram username typed on the form. The page shows "Activated in Telegram" by itself. This needs the gateway version with sign-up activation and Telegram turned on in it. Without it, the page asks the customer to message the bot with their username so an admin can activate the account, and offers **Try again**. Set `panelAddonPath: ""` to hide the Telegram field.
+- **Forgot password** sends the customer to the bot (`t.me/<bot>?start=pw`). From the Telegram connected to their account they make a new panel password there. Nothing is emailed.
+- **No email.** To stop MagnusBilling from sending email (and from making sign-up wait up to 5 minutes when the mail server cannot be reached), clear its SMTP server: `mysql -u root -p mbilling -e "UPDATE pkg_smtp SET host = '';"`.
 
 ## Webphone
 

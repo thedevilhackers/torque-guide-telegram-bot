@@ -53,7 +53,7 @@
 
             <form id="login-form" class="form-grid" novalidate>
               <div class="field">
-                <label for="user">Username or email</label>
+                <label for="user">Username</label>
                 <input class="input" id="user" name="user" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
               </div>
               <div class="field">
@@ -76,18 +76,17 @@
 
           <div id="forgot-view" hidden>
             <h1 id="forgot-title" tabindex="-1">Reset your password</h1>
-            <p class="sub">Enter the email on your account. We will send your password to that address.</p>
-            <form id="forgot-form" class="form-grid" novalidate>
-              <div class="field">
-                <label for="email">Email</label>
-                <input class="input" id="email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" required>
-              </div>
-              <div id="forgot-notice" hidden></div>
-              <div class="form-actions">
-                <button class="btn btn-primary btn-lg btn-block" type="submit">Send my password</button>
-                <p class="alt"><button class="link-btn" type="button" data-show="login">Back to log in</button></p>
-              </div>
-            </form>
+            <p class="sub">You reset it in Telegram, from the Telegram connected to your account.</p>
+            <ol class="tg-steps" style="margin:0 0 20px">
+              <li>Tap the button to open <strong data-text="telegram">@UNITYPAYMENT_BOT</strong>.</li>
+              <li>Choose <strong>🎲 Make a new password</strong> or <strong>✏️ Choose my own</strong>.</li>
+              <li>Come back here and log in with the new password.</li>
+            </ol>
+            <div class="form-actions">
+              <a class="btn btn-tg btn-lg btn-block" id="reset-open" href="https://t.me/UNITYPAYMENT_BOT?start=pw" data-link="telegramPassword" target="_blank" rel="noopener">Reset in Telegram</a>
+              <p class="alt">Telegram not connected? Message <a href="https://t.me/UNITYPAYMENT_BOT" data-link="telegram" data-text="telegram">@UNITYPAYMENT_BOT</a> and we help you.</p>
+              <p class="alt"><button class="link-btn" type="button" data-show="login">Back to log in</button></p>
+            </div>
           </div>
         </section>
 
@@ -97,7 +96,7 @@
             <ul class="bullets" style="margin-top:12px">
               <li>Two-step login: if you turned it on, the panel asks for your Google Authenticator code next.</li>
               <li>After 3 wrong passwords, login is locked for 5 minutes.</li>
-              <li>New accounts must confirm their email before they can call.</li>
+              <li>New accounts are activated in Telegram: press Start in our bot, then tap Activate.</li>
             </ul>
           </div>
           <a class="endpoint" href="https://pay.unitycarrier.com/pay/" data-link="pay">
@@ -138,12 +137,9 @@
       var loginView = document.getElementById("login-view");
       var forgotView = document.getElementById("forgot-view");
       var loginForm = document.getElementById("login-form");
-      var forgotForm = document.getElementById("forgot-form");
       var loginNotice = document.getElementById("login-notice");
-      var forgotNotice = document.getElementById("forgot-notice");
       var userInput = document.getElementById("user");
       var passInput = document.getElementById("password");
-      var emailInput = document.getElementById("email");
       var classic = '<a href="' + UC.escape(UC.panelPath()) + '">classic panel login</a>';
 
       // Load the panel's security token early so the first login is fast; report if the panel is not reachable.
@@ -156,8 +152,7 @@
         loginView.hidden = forgot;
         forgotView.hidden = !forgot;
         if (forgot) {
-          if (!emailInput.value && userInput.value.indexOf("@") > 0) emailInput.value = userInput.value.trim();
-          emailInput.focus();
+          document.getElementById("forgot-title").focus();
         } else {
           userInput.focus();
         }
@@ -177,7 +172,7 @@
         event.preventDefault();
         var user = userInput.value.trim();
         var password = passInput.value;
-        UC.fieldError(userInput, user ? "" : "Enter your username or email.");
+        UC.fieldError(userInput, user ? "" : "Enter your username.");
         UC.fieldError(passInput, password ? "" : "Enter your password.");
         if (!user) { userInput.focus(); return; }
         if (!password) { passInput.focus(); return; }
@@ -213,32 +208,6 @@
           });
       });
 
-      forgotForm.addEventListener("submit", function (event) {
-        event.preventDefault();
-        var email = emailInput.value.trim();
-        var valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-        UC.fieldError(emailInput, valid ? "" : "Enter the email address on your account.");
-        if (!valid) { emailInput.focus(); return; }
-        var button = forgotForm.querySelector("[type=submit]");
-        UC.notice(forgotNotice);
-        UC.busy(button, true, "Sending…");
-        UC.panelPost("authentication/forgetPassword", { email: email })
-          .then(function (result) {
-            UC.busy(button, false);
-            var json = result.json;
-            if (json && json.success) {
-              UC.notice(forgotNotice, "success", "<p>" + UC.escape(json.msg || "Your password was sent to your email.") + "</p><p>Check your inbox and spam folder.</p>");
-            } else if (json && json.msg) {
-              UC.notice(forgotNotice, "error", "<p>" + UC.escape(json.msg) + "</p>");
-            } else {
-              UC.notice(forgotNotice, "error", "<p>That did not work (error " + result.status + "). Contact support for help.</p>");
-            }
-          })
-          .catch(function () {
-            UC.busy(button, false);
-            UC.notice(forgotNotice, "error", "<p>We could not reach the customer panel. Try again in a moment.</p>");
-          });
-      });
     })();
   </script>
 </body>

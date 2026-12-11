@@ -29,14 +29,14 @@
     terms: function () { return cfg.termsUrl; },
     "terms-emergency": function () { return cfg.termsUrl && cfg.termsUrl + "#emergency"; },
     telegram: function () { return cfg.telegramBot && "https://t.me/" + cfg.telegramBot; },
-    support: function () { return cfg.supportEmail && "mailto:" + cfg.supportEmail; }
+    // The bot's "Panel password" menu (reset a forgotten password from the connected Telegram).
+    telegramPassword: function () { return cfg.telegramBot && "https://t.me/" + cfg.telegramBot + "?start=pw"; }
   };
   var texts = {
     brand: function () { return cfg.brand; },
     founded: function () { return cfg.founded; },
     basedIn: function () { return cfg.basedIn; },
     telegram: function () { return cfg.telegramBot && "@" + cfg.telegramBot; },
-    supportEmail: function () { return cfg.supportEmail; },
     sipServer: function () { return cfg.sipServer; },
     sipPort: function () { return cfg.sipPort; },
     wss: function () { return UC.wssUrl(); },
