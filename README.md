@@ -65,6 +65,10 @@ The Unity Carrier Terms and Conditions page is in `public/terms/index.html`. The
 
 To change the terms, edit `public/terms/index.html`, update the "Last updated" date, run `npm test`, and push.
 
+## Unity Carrier website
+
+The Unity Carrier home page, login page, sign-up page and browser webphone are in `unitycarrier-site/`. They run on the MagnusBilling server at `https://www.unitycarrier.com`, not on Render. See [`unitycarrier-site/README.md`](unitycarrier-site/README.md) for the install command and settings.
+
 ## 5. Keep it online later
 
 For initial testing, leave your Mac on with `npm start` running. For a 24/7 production bot, the Render deployment above is sufficient. Long polling still works—there is no need to configure a Telegram webhook unless you choose to use webhooks later.

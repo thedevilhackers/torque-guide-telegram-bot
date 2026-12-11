@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Create account | Unity Carrier</title>
+  <meta name="description" content="Create your Unity Carrier VoIP account.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#05070d">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2322d3ee'/%3E%3Cstop offset='1' stop-color='%23a78bfa'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='%230b1120'/%3E%3Cpath d='M10 9v7a6 6 0 0 0 12 0V9' fill='none' stroke='url(%23g)' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+  <link rel="stylesheet" href="/uc-assets/site.css">
+</head>
+<body class="auth-page">
+  <a class="skip" href="#content">Skip to content</a>
+
+  <header class="masthead">
+    <div class="wrap">
+      <a class="brand" href="/" aria-label="Unity Carrier home">
+        <svg class="logo" viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
+          <defs>
+            <linearGradient id="uc-grad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#22d3ee"/>
+              <stop offset="1" stop-color="#a78bfa"/>
+            </linearGradient>
+          </defs>
+          <rect x="0.75" y="0.75" width="30.5" height="30.5" rx="9" fill="#0b1120" stroke="url(#uc-grad)" stroke-opacity="0.7"/>
+          <path d="M10 9v7a6 6 0 0 0 12 0V9" fill="none" stroke="url(#uc-grad)" stroke-width="2.6" stroke-linecap="round"/>
+          <circle cx="16" cy="9.5" r="1.7" fill="#22d3ee"/>
+        </svg>
+        <span class="brand-name">Unity Carrier</span>
+      </a>
+      <div class="head-actions">
+        <a class="btn" href="/login/">Log in</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="content">
+    <div class="wrap">
+      <div class="auth">
+        <section class="panel" aria-labelledby="signup-title">
+          <div id="form-view">
+            <h1 id="signup-title">Create your account</h1>
+            <p class="sub">It takes about a minute. We set up your account and a SIP line, then email you a link to confirm.</p>
+
+            <noscript>
+              <div class="notice warn" style="margin-bottom:16px"><p>This form needs JavaScript. You can still sign up on the <a href="/panel/">classic panel</a>.</p></div>
+            </noscript>
+            <div id="setup-notice" hidden style="margin-bottom:16px"></div>
+
+            <form id="signup-form" class="form-grid two" novalidate>
+              <div class="field">
+                <label for="firstname">First name</label>
+                <input class="input" id="firstname" name="firstname" type="text" autocomplete="given-name" required minlength="2" maxlength="50">
+              </div>
+              <div class="field">
+                <label for="lastname">Last name</label>
+                <input class="input" id="lastname" name="lastname" type="text" autocomplete="family-name" required minlength="2" maxlength="50">
+              </div>
+              <div class="field">
+                <label for="email">Email</label>
+                <input class="input" id="email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" required>
+                <p class="hint" id="email-hint">We send your confirmation link here.</p>
+              </div>
+              <div class="field">
+                <label for="phone">Phone number</label>
+                <input class="input" id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required aria-describedby="phone-hint">
+                <p class="hint" id="phone-hint">With country code, for example 1 415 555 0123.</p>
+              </div>
+              <div class="field">
+                <label for="city">City</label>
+                <input class="input" id="city" name="city" type="text" autocomplete="address-level2" required minlength="2" maxlength="50">
+              </div>
+              <div class="field">
+                <label for="state">State or region</label>
+                <input class="input" id="state" name="state" type="text" autocomplete="address-level1" required minlength="2" maxlength="50">
+              </div>
+              <div class="field span-2">
+                <label for="company_name">Company <span class="optional">(optional)</span></label>
+                <input class="input" id="company_name" name="company_name" type="text" autocomplete="organization" maxlength="100">
+              </div>
+              <div class="field span-2" id="plan-field" hidden>
+                <label for="id_plan">Plan</label>
+                <select id="id_plan" name="id_plan"></select>
+              </div>
+              <div class="field span-2" id="username-field">
+                <label for="username">Username <span class="optional">(optional)</span></label>
+                <input class="input" id="username" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="40" aria-describedby="username-hint">
+                <p class="hint" id="username-hint">At least 5 letters or numbers, no spaces. Leave it empty and we will create one for you.</p>
+              </div>
+              <div class="field">
+                <label for="password">Password</label>
+                <div class="pw">
+                  <input class="input" id="password" name="password" type="password" autocomplete="new-password" required minlength="6" aria-describedby="password-hint">
+                  <button class="pw-toggle" type="button"></button>
+                </div>
+                <div class="meter" id="meter" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+                <p class="hint" id="password-hint">At least 6 characters, no spaces. It is also your SIP line password.</p>
+              </div>
+              <div class="field">
+                <label for="password2">Confirm password</label>
+                <div class="pw">
+                  <input class="input" id="password2" name="password2" type="password" autocomplete="new-password" required>
+                  <button class="pw-toggle" type="button"></button>
+                </div>
+              </div>
+              <div class="hp" aria-hidden="true">
+                <label for="website">Leave this empty</label>
+                <input id="website" name="website" type="text" tabindex="-1" autocomplete="off">
+              </div>
+              <div class="field span-2">
+                <label class="check" for="accept_terms">
+                  <input id="accept_terms" name="accept_terms" type="checkbox" value="1" required>
+                  <span>I have read and accept the <a href="https://terms.unitycarrier.com/terms" data-link="terms" target="_blank" rel="noopener">Terms and Conditions</a>.</span>
+                </label>
+              </div>
+              <div class="span-2" id="signup-notice" hidden></div>
+              <div class="form-actions span-2">
+                <button class="btn btn-primary btn-lg btn-block" type="submit">Create account</button>
+                <p class="alt">Already have an account? <a href="/login/">Log in</a></p>
+              </div>
+            </form>
+          </div>
+
+          <div id="done-view" class="done" hidden>
+            <div class="tick" aria-hidden="true"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg></div>
+            <h1 id="done-title" tabindex="-1">Your account is ready</h1>
+            <p class="sub" id="done-msg">We emailed you a link to confirm your account. Open it, then log in.</p>
+            <div class="userbox">
+              <div><span>Your username</span><b id="new-username"></b></div>
+              <button class="btn btn-sm" type="button" data-copy="new-username">Copy</button>
+            </div>
+            <ul class="bullets" style="text-align:left;margin-bottom:24px">
+              <li>Your SIP line uses the same username and password.</li>
+              <li>Add balance before your first call.</li>
+              <li>No email? Check your spam folder, or message us on Telegram.</li>
+            </ul>
+            <div class="form-actions">
+              <a class="btn btn-primary btn-lg btn-block" href="/login/">Log in</a>
+              <a class="btn btn-lg btn-block" href="https://pay.unitycarrier.com/pay/" data-link="pay" id="done-pay">Top up balance</a>
+            </div>
+          </div>
+        </section>
+
+        <aside class="side" aria-label="Why Unity Carrier">
+          <div class="box">
+            <h2>What you get</h2>
+            <ul class="bullets" style="margin-top:12px">
+              <li>A customer panel for your lines, balance and call records</li>
+              <li>A SIP line for your phone system, softphone or the webphone</li>
+              <li>Prepaid billing: you only pay for the calls you make</li>
+              <li>Crypto top-ups and a Telegram bot with low-balance alerts</li>
+              <li>Two-step login with Google Authenticator</li>
+            </ul>
+          </div>
+          <div class="box">
+            <h2>Need help?</h2>
+            <p style="margin:8px 0 0;font-size:15px">Message <a href="https://t.me/UNITYPAYMENT_BOT" data-link="telegram" data-text="telegram">@UNITYPAYMENT_BOT</a> on Telegram or email <a href="mailto:support@unitycarrier.com" data-link="support" data-text="supportEmail">support@unitycarrier.com</a>.</p>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-foot">
+    <div class="wrap foot-inner">
+      <nav aria-label="Footer">
+        <a href="/">Home</a>
+        <a href="/login/">Log in</a>
+        <a href="https://terms.unitycarrier.com/terms" data-link="terms">Terms</a>
+      </nav>
+      <p>© <span data-text="year">2026</span> Unity Carrier.</p>
+    </div>
+  </footer>
+
+  <script src="/uc-assets/config.js"></script>
+  <script src="/uc-assets/site.js"></script>
+  <script>
+    (function () {
+      "use strict";
+      var UC = window.UC;
+      var form = document.getElementById("signup-form");
+      var setupNotice = document.getElementById("setup-notice");
+      var notice = document.getElementById("signup-notice");
+      var submit = form.querySelector("[type=submit]");
+      var planField = document.getElementById("plan-field");
+      var planSelect = document.getElementById("id_plan");
+      var usernameField = document.getElementById("username-field");
+      var meter = document.getElementById("meter");
+      var $ = function (id) { return document.getElementById(id); };
+      var plans = [];
+      var classic = '<a href="' + UC.escape(UC.panelPath()) + '">classic panel</a>';
+      var support = 'Message <a href="https://t.me/' + UC.escape(UC.cfg.telegramBot || "") + '">@' + UC.escape(UC.cfg.telegramBot || "") + "</a> for help.";
+
+      function closed(html) {
+        UC.notice(setupNotice, "warn", html);
+        submit.disabled = true;
+      }
+
+      // Panel settings (sign-up on or off, automatic usernames) and the plans open for sign-up.
+      UC.panelInfo().then(function (info) {
+        if (!info.enableSignup) {
+          closed("<p>Sign-up is closed right now. " + support + "</p>");
+          return;
+        }
+        if (info.autoUser) usernameField.hidden = true;
+        return fetch(UC.panelUrl("signup/getPlans"), { credentials: "same-origin", cache: "no-store" })
+          .then(function (response) { return response.json(); })
+          .then(function (json) {
+            var rows = [];
+            if (Array.isArray(json)) rows = json;
+            else if (json) Object.keys(json).forEach(function (key) { if (!rows.length && Array.isArray(json[key])) rows = json[key]; });
+            plans = rows.filter(function (plan) { return plan && plan.id; });
+            var own = plans.filter(function (plan) { return plan.id_user === undefined || String(plan.id_user) === "1"; });
+            if (own.length) plans = own;
+            if (!plans.length) {
+              closed("<p>Sign-up is not open yet. " + support + "</p>");
+              return;
+            }
+            planSelect.innerHTML = plans.map(function (plan) {
+              return '<option value="' + UC.escape(plan.id) + '">' + UC.escape(plan.name || "Plan " + plan.id) + "</option>";
+            }).join("");
+            planField.hidden = plans.length < 2;
+          });
+      }).catch(function () {
+        UC.notice(setupNotice, "warn", "<p>We could not reach the customer panel just now. Try again in a moment, or sign up on the " + classic + ".</p>");
+      });
+
+      function digits(value) { return value.replace(/\D+/g, ""); }
+
+      function strength(value) {
+        if (!value) return 0;
+        var score = 0;
+        if (value.length >= 6) score += 1;
+        if (value.length >= 10) score += 1;
+        if (/[a-z]/.test(value) && /[A-Z]/.test(value)) score += 1;
+        if (/\d/.test(value) && /[^A-Za-z0-9]/.test(value)) score += 1;
+        return Math.max(1, Math.min(4, score));
+      }
+      $("password").addEventListener("input", function () { meter.setAttribute("data-level", strength(this.value)); });
+
+      function check() {
+        var errors = {};
+        var v = function (id) { return $(id).value.trim(); };
+        if (v("firstname").length < 2) errors.firstname = "Enter your first name.";
+        if (v("lastname").length < 2) errors.lastname = "Enter your last name.";
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v("email"))) errors.email = "Enter a valid email address.";
+        if (digits(v("phone")).length < 10) errors.phone = "Enter your phone number with country code (at least 10 digits).";
+        if (v("city").length < 2) errors.city = "Enter your city.";
+        if (v("state").length < 2) errors.state = "Enter your state or region.";
+        var username = usernameField.hidden ? "" : v("username");
+        if (username && (username.length < 5 || /\s/.test(username))) errors.username = "Use at least 5 letters or numbers, with no spaces.";
+        var password = $("password").value;
+        if (password.length < 6) errors.password = "Use at least 6 characters.";
+        else if (/\s/.test(password)) errors.password = "Passwords cannot contain spaces.";
+        else if (["123456", "12345678", "012345"].indexOf(password) >= 0) errors.password = "That password is too easy to guess.";
+        else if (username && password === username) errors.password = "Your password cannot be the same as your username.";
+        if (!errors.password && $("password2").value !== password) errors.password2 = "The passwords do not match.";
+        if (!$("accept_terms").checked) errors.accept_terms = "Please accept the Terms and Conditions.";
+        return errors;
+      }
+
+      var fields = ["firstname", "lastname", "email", "phone", "city", "state", "company_name", "username", "password", "password2", "accept_terms", "id_plan"];
+      function showErrors(errors) {
+        var first = null;
+        fields.forEach(function (name) {
+          var input = $(name);
+          var message = errors[name];
+          UC.fieldError(input, message || "");
+          if (message && !first && !(input.closest(".field") || {}).hidden) first = input;
+        });
+        return first;
+      }
+      // Clear a field's error as soon as it is fixed.
+      form.addEventListener("input", function (event) {
+        var input = event.target;
+        if (input.getAttribute("aria-invalid") === "true" && !check()[input.name]) UC.fieldError(input, "");
+      });
+      form.addEventListener("change", function (event) {
+        var input = event.target;
+        if (input.getAttribute("aria-invalid") === "true" && !check()[input.name]) UC.fieldError(input, "");
+      });
+
+      form.addEventListener("submit", function (event) {
+        event.preventDefault();
+        if (submit.disabled) return;
+        UC.notice(notice);
+        var first = showErrors(check());
+        if (first) {
+          UC.notice(notice, "error", "<p>Please fix the highlighted fields.</p>");
+          first.focus();
+          return;
+        }
+        if ($("website").value) return; // filled in by a bot
+
+        var plan = plans.filter(function (p) { return String(p.id) === planSelect.value; })[0] || plans[0] || {};
+        var data = {
+          extjs: 1,
+          id_user: plan.id_user || 1,
+          id_plan: plan.id || planSelect.value,
+          firstname: $("firstname").value.trim(),
+          lastname: $("lastname").value.trim(),
+          email: $("email").value.trim(),
+          phone: digits($("phone").value),
+          city: $("city").value.trim(),
+          state: $("state").value.trim(),
+          company_name: $("company_name").value.trim(),
+          username: usernameField.hidden ? "" : $("username").value.trim(),
+          password: $("password").value,
+          password2: $("password2").value,
+          accept_terms: 1
+        };
+
+        UC.busy(submit, true, "Creating your account…");
+        UC.panelPost("signup/add", data)
+          .then(function (result) {
+            UC.busy(submit, false);
+            var json = result.json;
+            if (json && (json.success === true || json.success === "true")) {
+              $("new-username").textContent = json.username || data.username;
+              if (json.msg) $("done-msg").textContent = json.msg + ". Open the link in that email, then log in.";
+              var pay = UC.cfg.payUrl;
+              if (pay && json.username) $("done-pay").href = pay + (pay.indexOf("?") < 0 ? "?" : "&") + "username=" + encodeURIComponent(json.username);
+              $("form-view").hidden = true;
+              $("done-view").hidden = false;
+              $("done-title").focus();
+              window.scrollTo(0, 0);
+              return;
+            }
+            if (/Signup disable/i.test(result.text)) {
+              closed("<p>Sign-up is closed right now. " + support + "</p>");
+              return;
+            }
+            if (json && json.errors && typeof json.errors === "object") {
+              var mapped = {};
+              var other = [];
+              Object.keys(json.errors).forEach(function (key) {
+                var list = [].concat(json.errors[key]).join(" ");
+                if (fields.indexOf(key) >= 0 && !($(key).closest(".field") || {}).hidden) mapped[key] = list;
+                else other.push(list);
+              });
+              var firstServer = showErrors(mapped);
+              var html = "<p>We could not create your account. Please check the details below.</p>";
+              if (other.length) html += "<ul>" + other.map(function (m) { return "<li>" + UC.escape(m) + "</li>"; }).join("") + "</ul>";
+              UC.notice(notice, "error", html);
+              if (firstServer) firstServer.focus();
+              return;
+            }
+            UC.notice(notice, "error", "<p>Something went wrong (error " + result.status + "). Try again, or sign up on the " + classic + ".</p>");
+          })
+          .catch(function () {
+            UC.busy(submit, false);
+            UC.notice(notice, "error", "<p>We could not reach the customer panel. Check your connection and try again.</p>");
+          });
+      });
+    })();
+  </script>
+</body>
+</html>
