@@ -292,6 +292,80 @@
     });
   };
 
+  // ---------------------------------------------------------------- customer-panel add-on (payment gateway)
+
+  UC.addonPath = function () {
+    // Not in older settings files: use the gateway's usual place. An empty value turns the feature off.
+    var path = cfg.panelAddonPath === undefined ? "/pay/panel/" : String(cfg.panelAddonPath || "");
+    if (!path) return "";
+    if (path.charAt(0) !== "/") path = "/" + path;
+    if (path.charAt(path.length - 1) !== "/") path += "/";
+    return path;
+  };
+
+  // The add-on's security token for the account logged in to the panel in this browser ("" when nobody is logged in).
+  UC.addonToken = function () {
+    return fetch(UC.addonPath() + "?tab=security", { credentials: "same-origin", cache: "no-store" })
+      .then(function (response) {
+        if (!response.ok) throw new Error("addon-http-" + response.status);
+        return response.text();
+      })
+      .then(function (html) {
+        var match = /<script[^>]*id="panel-config"[^>]*>([\s\S]*?)<\/script>/.exec(html);
+        if (!match) throw new Error("addon-no-config");
+        return String(JSON.parse(match[1]).csrf || "");
+      });
+  };
+
+  UC.addonPost = function (token, action, data) {
+    var payload = { action: action };
+    Object.keys(data || {}).forEach(function (key) { payload[key] = data[key]; });
+    return fetch(UC.addonPath(), {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": token },
+      body: JSON.stringify(payload)
+    }).then(function (response) {
+      return response.json().catch(function () { return null; }).then(function (json) {
+        if (json && json.ok) return json.data;
+        var error = new Error((json && json.error && json.error.message) || "addon-error-" + response.status);
+        error.code = (json && json.error && json.error.code) || "";
+        throw error;
+      });
+    });
+  };
+
+  // "@Name", "t.me/Name" or "https://t.me/Name" -> "Name"
+  UC.telegramHandle = function (value) {
+    return String(value || "").trim()
+      .replace(/^(https?:\/\/)?(www\.)?(t|telegram)\.me\//i, "")
+      .replace(/^@+/, "")
+      .replace(/[/?#].*$/, "");
+  };
+  UC.validTelegram = function (handle) { return /^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(handle); };
+
+  var qrLoad = null;
+  // Draws a QR code of text into el (used so people on a computer can scan a Telegram link with their phone).
+  UC.qr = function (el, text, label) {
+    if (!qrLoad) {
+      qrLoad = new Promise(function (resolve, reject) {
+        if (typeof window.qrcode === "function") { resolve(); return; }
+        var script = document.createElement("script");
+        script.src = "/uc-assets/vendor/qrcode.js";
+        script.onload = function () { resolve(); };
+        script.onerror = function () { qrLoad = null; reject(new Error("qr-load")); };
+        document.head.appendChild(script);
+      });
+    }
+    return qrLoad.then(function () {
+      var qr = window.qrcode(0, "M");
+      qr.addData(text);
+      qr.make();
+      el.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true, alt: label || "QR code" });
+    });
+  };
+
   // ---------------------------------------------------------------- page effects
 
   function setupReveal() {

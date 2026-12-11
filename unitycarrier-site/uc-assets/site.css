@@ -629,3 +629,47 @@ code { font-family: var(--font-mono); font-size: 0.92em; color: var(--text); bac
 .gap-top { margin-top: 40px; }
 .nowrap { white-space: nowrap; }
 @media (max-width: 360px) { .eyebrow { font-size: 11px; letter-spacing: 0.05em; padding: 6px 12px 6px 10px; } }
+
+/* Telegram username field and the Connect Telegram step after sign-up */
+.prefix { position: relative; }
+.prefix > span {
+  position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
+  color: var(--muted); font: 500 16px/1 var(--font-mono); pointer-events: none;
+}
+.prefix .input { padding-left: 34px; }
+.tg {
+  margin: 0 0 24px; padding: 20px; border-radius: 18px; text-align: left;
+  border: 1px solid rgba(34, 158, 217, 0.55);
+  background: linear-gradient(160deg, rgba(34, 158, 217, 0.16), rgba(34, 158, 217, 0.03));
+}
+.tg-head { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; }
+.tg-logo {
+  width: 44px; height: 44px; flex: none; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  background: #229ed9; color: #fff; box-shadow: 0 0 24px rgba(34, 158, 217, 0.5);
+}
+.tg h2 { margin: 0; font: 700 1.2rem/1.25 var(--font-display); }
+.tg-step { margin: 0; font-size: 13px; color: var(--muted); font-family: var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; }
+.tg p { margin: 0 0 14px; font-size: 15px; }
+.tg-steps { margin: 0 0 10px; padding-left: 22px; font-size: 15px; }
+.tg-steps li { margin: 0 0 6px; padding-left: 2px; }
+.tg-steps li::marker { color: #229ed9; font-weight: 700; }
+.tg .tg-note { font-size: 14px; color: var(--muted); }
+.btn-tg { border-color: transparent; background: #229ed9; color: #fff; box-shadow: 0 10px 30px -10px rgba(34, 158, 217, 0.9); }
+.btn-tg:hover { color: #fff; background: #36aee6; border-color: transparent; }
+.tg-body { display: flex; gap: 18px; align-items: center; }
+.tg-body > div:first-child { flex: 1; min-width: 0; }
+.tg-body > .tg-qr { flex: none; width: 150px; padding: 6px; border-radius: 12px; background: #fff; line-height: 0; }
+.tg-qr svg { width: 100%; height: auto; display: block; }
+@media (max-width: 560px) { .tg-qr { display: none; } }
+.tg .tg-status { display: flex; align-items: center; gap: 10px; margin: 18px 0 0; font-size: 14px; color: var(--body); }
+.tg-status .spinner { width: 16px; height: 16px; color: #229ed9; }
+.tg-change { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px; }
+.tg-change summary { cursor: pointer; font-size: 14px; color: var(--muted); width: max-content; max-width: 100%; }
+.tg-change summary:hover { color: var(--text); }
+.tg-change form { margin-top: 12px; }
+.tg-change .field { margin: 0; }
+.tg-change-row { display: flex; gap: 10px; flex-wrap: wrap; }
+.tg-change-row .prefix { flex: 1 1 180px; }
+.tg-change-row .btn { flex: none; }
+.tg[data-state="done"] { border-color: rgba(52, 211, 153, 0.6); background: linear-gradient(160deg, rgba(52, 211, 153, 0.14), rgba(52, 211, 153, 0.03)); }
+.tg[data-state="done"] .tg-logo { background: var(--green); color: #04121a; box-shadow: 0 0 24px rgba(52, 211, 153, 0.5); }

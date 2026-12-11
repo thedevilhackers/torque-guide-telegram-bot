@@ -40,3 +40,14 @@ test("site settings use the panel path and Telegram bot Unity Carrier gave", () 
   assert.match(config, /founded: 2020/);
   assert.match(config, /basedIn: "United States"/);
 });
+
+test("sign-up asks for a Telegram username and activates the account through the gateway add-on", () => {
+  const html = readFileSync(join(site, "signup/index.html"), "utf8");
+  assert.match(html, /<input[^>]+id="telegram"[^>]+required/);
+  assert.match(html, /addon\("activate_telegram", \{ telegram: tg\.handle \}\)/);
+  assert.match(html, /addon\("activation_status", \{\}\)/);
+  const config = readFileSync(join(site, "uc-assets/config.js"), "utf8");
+  assert.match(config, /panelAddonPath: "\/pay\/panel\/"/);
+  const js = readFileSync(join(site, "uc-assets/site.js"), "utf8");
+  assert.ok(js.includes('"/uc-assets/vendor/qrcode.js"') && existsSync(join(site, "uc-assets/vendor/qrcode.js")), "QR code library is bundled");
+});

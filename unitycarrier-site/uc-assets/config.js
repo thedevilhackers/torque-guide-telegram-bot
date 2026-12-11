@@ -14,6 +14,10 @@ window.UC_CONFIG = {
   // Crypto top-up page (Magnus OxaPay gateway).
   payUrl: "https://pay.unitycarrier.com/pay/",
 
+  // Customer-panel add-on of the payment gateway on this website. New accounts are activated in the Telegram bot
+  // through it (one-time links). Leave empty to turn that off: accounts are then activated with the emailed link.
+  panelAddonPath: "/pay/panel/",
+
   // Terms and Conditions page.
   termsUrl: "https://terms.unitycarrier.com/terms",
 

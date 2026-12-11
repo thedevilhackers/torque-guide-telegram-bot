@@ -70,6 +70,14 @@
                 <input class="input" id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required aria-describedby="phone-hint">
                 <p class="hint" id="phone-hint">With country code, for example 1 415 555 0123.</p>
               </div>
+              <div class="field span-2" id="telegram-field">
+                <label for="telegram">Telegram username</label>
+                <div class="prefix">
+                  <span aria-hidden="true">@</span>
+                  <input class="input" id="telegram" name="telegram" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="60" placeholder="yourname" required aria-describedby="telegram-hint">
+                </div>
+                <p class="hint" id="telegram-hint">You activate your account in Telegram: press Start in <span data-text="telegram">@UNITYPAYMENT_BOT</span> and confirm. Find your username in Telegram under Settings.</p>
+              </div>
               <div class="field">
                 <label for="city">City</label>
                 <input class="input" id="city" name="city" type="text" autocomplete="address-level2" required minlength="2" maxlength="50">
@@ -127,19 +135,51 @@
 
           <div id="done-view" class="done" hidden>
             <div class="tick" aria-hidden="true"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg></div>
-            <h1 id="done-title" tabindex="-1">Your account is ready</h1>
-            <p class="sub" id="done-msg">We emailed you a link to confirm your account. Open it, then log in.</p>
+            <h1 id="done-title" tabindex="-1">Your account is created</h1>
+            <p class="sub" id="done-msg">One more step: activate it in Telegram.</p>
             <div class="userbox">
               <div><span>Your username</span><b id="new-username"></b></div>
               <button class="btn btn-sm" type="button" data-copy="new-username">Copy</button>
             </div>
+            <div class="tg" id="tg-box" data-state="working" hidden>
+              <div class="tg-head">
+                <span class="tg-logo" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M21.4 4.1 2.9 11.3c-1.2.5-1.2 1.2-.2 1.5l4.7 1.5 1.8 5.6c.2.6.4.8.9.8.4 0 .6-.2.9-.5l2.3-2.2 4.7 3.5c.9.5 1.5.2 1.7-.8l3.1-14.6c.3-1.3-.5-1.9-1.4-1.5zM8.3 14l9.6-6.1c.5-.3.9-.1.5.2l-8.2 7.4-.3 3.4z"/></svg></span>
+                <div>
+                  <p class="tg-step" id="tg-step">Last step</p>
+                  <h2 id="tg-title">Activate in Telegram</h2>
+                </div>
+              </div>
+              <div class="tg-body">
+                <div>
+                  <div class="tg-text" id="tg-text"><p>Getting your activation link ready…</p></div>
+                  <a class="btn btn-tg btn-lg btn-block" id="tg-open" href="#" target="_blank" rel="noopener" hidden>Open Telegram</a>
+                </div>
+                <div class="tg-qr" id="tg-qr" hidden></div>
+              </div>
+              <p class="tg-status" id="tg-status" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span>Connecting…</span></p>
+              <details class="tg-change" id="tg-change" hidden>
+                <summary>Wrong Telegram username?</summary>
+                <form id="tg-change-form" novalidate>
+                  <div class="field">
+                    <label for="tg-new">Your Telegram username</label>
+                    <div class="tg-change-row">
+                      <div class="prefix">
+                        <span aria-hidden="true">@</span>
+                        <input class="input" id="tg-new" name="tg-new" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="60" placeholder="yourname">
+                      </div>
+                      <button class="btn" type="submit" id="tg-new-btn">Get a new link</button>
+                    </div>
+                  </div>
+                </form>
+              </details>
+            </div>
             <ul class="bullets" style="text-align:left;margin-bottom:24px">
               <li>Your SIP line uses the same username and password.</li>
               <li>Add balance before your first call.</li>
-              <li>No email? Check your spam folder, or message us on Telegram.</li>
+              <li>No Telegram at hand? The link we emailed you activates the account too.</li>
             </ul>
             <div class="form-actions">
-              <a class="btn btn-primary btn-lg btn-block" href="/login/">Log in</a>
+              <a class="btn btn-primary btn-lg btn-block" href="/login/" id="done-login">Log in</a>
               <a class="btn btn-lg btn-block" href="https://pay.unitycarrier.com/pay/" data-link="pay" id="done-pay">Top up balance</a>
             </div>
           </div>
@@ -153,6 +193,7 @@
               <li>A SIP line for your phone system, softphone or the webphone</li>
               <li>Prepaid billing: you only pay for the calls you make</li>
               <li>Crypto top-ups and a Telegram bot with low-balance alerts</li>
+              <li>Activate in Telegram: press Start, tap Activate, done</li>
               <li>Two-step login with Google Authenticator</li>
             </ul>
           </div>
@@ -249,6 +290,11 @@
         if (v("lastname").length < 2) errors.lastname = "Enter your last name.";
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v("email"))) errors.email = "Enter a valid email address.";
         if (digits(v("phone")).length < 10) errors.phone = "Enter your phone number with country code (at least 10 digits).";
+        if (!$("telegram-field").hidden) {
+          var handle = UC.telegramHandle(v("telegram"));
+          if (!handle) errors.telegram = "Enter your Telegram username. You activate your account with it.";
+          else if (!UC.validTelegram(handle)) errors.telegram = "Enter your Telegram username, like @yourname: 5 to 32 letters, numbers or _.";
+        }
         if (v("city").length < 2) errors.city = "Enter your city.";
         if (v("state").length < 2) errors.state = "Enter your state or region.";
         var username = usernameField.hidden ? "" : v("username");
@@ -263,7 +309,8 @@
         return errors;
       }
 
-      var fields = ["firstname", "lastname", "email", "phone", "city", "state", "company_name", "username", "password", "password2", "accept_terms", "id_plan"];
+      var fields = ["firstname", "lastname", "email", "phone", "telegram", "city", "state", "company_name", "username", "password", "password2", "accept_terms", "id_plan"];
+      $("telegram").addEventListener("blur", function () { this.value = UC.telegramHandle(this.value); });
       function showErrors(errors) {
         var first = null;
         fields.forEach(function (name) {
@@ -283,6 +330,167 @@
         var input = event.target;
         if (input.getAttribute("aria-invalid") === "true" && !check()[input.name]) UC.fieldError(input, "");
       });
+
+      // ------------------------------------------------------------ Activate in Telegram after sign-up
+      // The new account is logged in, and the payment gateway's panel add-on (/pay/panel/) gives a one-time
+      // link t.me/<bot>?start=a_... that only works from the Telegram username typed above. In Telegram the
+      // customer presses Start, then "Activate my account": the bot activates the account and connects that
+      // Telegram to it. This page checks every few seconds and shows when it is done.
+      var bot = UC.cfg.telegramBot || "";
+      var tg = { user: "", hash: "", email: "", handle: "", token: "", timer: null, tick: null, until: 0, done: false, retries: 0 };
+      if (!UC.addonPath() || !bot) {
+        // No gateway add-on on this server: accounts are activated with the emailed link only.
+        $("telegram-field").hidden = true;
+      }
+
+      function tgShow(state, step, title, html) {
+        $("tg-box").hidden = false;
+        $("tg-box").setAttribute("data-state", state);
+        $("tg-step").textContent = step;
+        $("tg-title").textContent = title;
+        $("tg-text").innerHTML = html;
+      }
+      function tgStatus(text, spinning) {
+        $("tg-status").hidden = !text;
+        $("tg-status").innerHTML = (spinning ? '<span class="spinner" aria-hidden="true"></span>' : "") + "<span>" + UC.escape(text || "") + "</span>";
+      }
+      function stopPolling() {
+        clearInterval(tg.timer);
+        tg.timer = null;
+      }
+      function every(ms, minutes, tick) {
+        stopPolling();
+        tg.until = Date.now() + minutes * 60 * 1000;
+        tg.tick = tick;
+        tg.timer = setInterval(tick, ms);
+      }
+      document.addEventListener("visibilitychange", function () {
+        // Coming back from the Telegram app: check straight away.
+        if (!document.hidden && tg.timer && tg.tick) tg.tick();
+      });
+
+      function tgManual() {
+        stopPolling();
+        $("tg-open").hidden = true;
+        $("tg-qr").hidden = true;
+        $("tg-change").hidden = true;
+        $("done-msg").textContent = "One more step: activate it with the link we emailed you.";
+        tgShow("manual", "Last step", "Activate your account",
+          "<p>Open the link we emailed to <strong>" + UC.escape(tg.email) + "</strong> to activate your account. " +
+          "Then connect Telegram in your panel: <strong>Telegram &amp; security</strong> → <strong>Connect Telegram</strong>.</p>");
+        tgStatus("", false);
+      }
+      function tgDone() {
+        if (tg.done) return;
+        tg.done = true;
+        stopPolling();
+        $("tg-open").hidden = true;
+        $("tg-qr").hidden = true;
+        $("tg-change").hidden = true;
+        $("done-title").textContent = "Your account is active";
+        $("done-msg").textContent = "You can log in and make calls once you add balance.";
+        tgShow("done", "Done", "Activated in Telegram",
+          "<p>Your account is active and connected to <strong>@" + UC.escape(bot) + "</strong>. Top-ups, payments and balance alerts now come to you in Telegram.</p>");
+        tgStatus("", false);
+        UC.toast("Account activated");
+      }
+
+      // Panel login for the new account, then the add-on's token for that login.
+      function signIn() {
+        return UC.panelPost("authentication/login", { user: tg.user, password: tg.hash })
+          .then(function (result) {
+            if (!result.json || !result.json.success) throw new Error("login");
+            // Logged in: the panel opens without a second login.
+            $("done-login").textContent = "Open your panel";
+            $("done-login").href = UC.panelPath();
+            return UC.addonToken();
+          })
+          .then(function (token) {
+            if (!token) throw new Error("addon-session");
+            tg.token = token;
+          });
+      }
+      // An add-on action. If the login or its token has expired, log in again (a few times at most) and repeat it.
+      function addon(action, data) {
+        return UC.addonPost(tg.token, action, data).catch(function (error) {
+          if ((error.code !== "bad_request" && error.code !== "not_logged_in") || tg.retries >= 3) throw error;
+          tg.retries += 1;
+          return signIn().then(function () { return UC.addonPost(tg.token, action, data); });
+        });
+      }
+
+      function steps() {
+        return "<ol class=\"tg-steps\">" +
+          "<li>Tap the button and press <strong>Start</strong> in Telegram.</li>" +
+          "<li>Tap <strong>✅ Activate my account</strong> in the message from @" + UC.escape(bot) + ".</li>" +
+          "</ol><p class=\"tg-note\">Use the Telegram account <strong>@" + UC.escape(tg.handle) + "</strong>. The link works once, for 7 days.</p>";
+      }
+
+      function requestLink() {
+        $("tg-open").hidden = true;
+        $("tg-qr").hidden = true;
+        tgShow("working", "Last step", "Activate in Telegram", "<p>Getting your activation link ready…</p>");
+        tgStatus("Connecting…", true);
+        return addon("activate_telegram", { telegram: tg.handle }).then(showLink);
+      }
+
+      function showLink(data) {
+        if (!data || !data.link) throw new Error("no-link");
+        $("tg-open").href = data.link;
+        $("tg-open").textContent = "Open Telegram and press Start";
+        $("tg-open").hidden = false;
+        $("tg-change").hidden = false;
+        $("tg-new").value = tg.handle;
+        tgShow("ready", "Last step", "Activate in Telegram", steps());
+        tgStatus("Waiting for you to activate in Telegram…", true);
+        if (window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matches) {
+          UC.qr($("tg-qr"), data.link, "QR code: scan with your phone to open Telegram").then(function () { $("tg-qr").hidden = false; }, function () {});
+        }
+        var busy = false;
+        every(4000, 30, function () {
+          if (tg.done || busy) return;
+          if (Date.now() > tg.until) {
+            stopPolling();
+            tgStatus("Still waiting? Open the link again, press Start and tap Activate.", false);
+            return;
+          }
+          busy = true;
+          addon("activation_status", {}).then(function (info) {
+            busy = false;
+            if (info && info.active && Number(info.linked) > 0) tgDone();
+          }, function () { busy = false; /* try again on the next tick */ });
+        });
+      }
+
+      // "Wrong Telegram username?": a new link for another username (the old link stops working).
+      $("tg-change-form").addEventListener("submit", function (event) {
+        event.preventDefault();
+        var input = $("tg-new");
+        var handle = UC.telegramHandle(input.value);
+        input.value = handle;
+        if (!UC.validTelegram(handle)) {
+          UC.fieldError(input, "Enter your Telegram username, like @yourname: 5 to 32 letters, numbers or _.");
+          input.focus();
+          return;
+        }
+        UC.fieldError(input, "");
+        tg.handle = handle;
+        $("tg-change").open = false;
+        requestLink().then(function () { UC.toast("New link for @" + handle); }, tgManual);
+      });
+
+      function activateInTelegram(username, password, email, handle) {
+        tg.user = username;
+        tg.email = email;
+        tg.handle = handle;
+        if (!handle || !UC.addonPath() || !bot || !username) { tgManual(); return; }
+        tgShow("working", "Last step", "Activate in Telegram", "<p>Getting your activation link ready…</p>");
+        tgStatus("Connecting…", true);
+        UC.sha1(password)
+          .then(function (hash) { tg.hash = hash; return signIn(); })
+          .then(requestLink)
+          .catch(tgManual);
+      }
 
       form.addEventListener("submit", function (event) {
         event.preventDefault();
@@ -321,13 +529,13 @@
             var json = result.json;
             if (json && (json.success === true || json.success === "true")) {
               $("new-username").textContent = json.username || data.username;
-              if (json.msg) $("done-msg").textContent = json.msg + ". Open the link in that email, then log in.";
               var pay = UC.cfg.payUrl;
               if (pay && json.username) $("done-pay").href = pay + (pay.indexOf("?") < 0 ? "?" : "&") + "username=" + encodeURIComponent(json.username);
               $("form-view").hidden = true;
               $("done-view").hidden = false;
               $("done-title").focus();
               window.scrollTo(0, 0);
+              activateInTelegram(json.username || data.username, data.password, data.email, $("telegram-field").hidden ? "" : UC.telegramHandle($("telegram").value));
               return;
             }
             if (/Signup disable/i.test(result.text)) {
