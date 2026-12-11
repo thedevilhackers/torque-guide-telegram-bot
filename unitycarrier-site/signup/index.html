@@ -95,9 +95,9 @@
                 <select id="id_plan" name="id_plan"></select>
               </div>
               <div class="field span-2" id="username-field">
-                <label for="username">Username <span class="optional">(optional)</span></label>
-                <input class="input" id="username" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="40" aria-describedby="username-hint">
-                <p class="hint" id="username-hint">At least 5 letters or numbers, no spaces. Leave it empty and we will create one for you.</p>
+                <label for="username">Choose a username</label>
+                <input class="input" id="username" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="20" required aria-describedby="username-hint">
+                <p class="hint" id="username-hint">You log in with it, and it is also your SIP username. 5 to 20 letters, numbers, _ . or -, starting with a letter or number.</p>
               </div>
               <div class="field">
                 <label for="password">Password</label>
@@ -177,7 +177,7 @@
             <ul class="bullets" style="text-align:left;margin-bottom:24px">
               <li>Your SIP line uses the same username and password.</li>
               <li>Add balance before your first call.</li>
-              <li>Forgot your password later? Reset it in the Telegram bot.</li>
+              <li>Change or reset your password any time in the Telegram bot: <strong>🔑 Panel password</strong> → <strong>✏️ Choose my own</strong>.</li>
             </ul>
             <div class="form-actions">
               <a class="btn btn-primary btn-lg btn-block" href="/login/" id="done-login">Log in</a>
@@ -230,7 +230,6 @@
       var submit = form.querySelector("[type=submit]");
       var planField = document.getElementById("plan-field");
       var planSelect = document.getElementById("id_plan");
-      var usernameField = document.getElementById("username-field");
       var meter = document.getElementById("meter");
       var $ = function (id) { return document.getElementById(id); };
       var plans = [];
@@ -248,7 +247,6 @@
           closed("<p>Sign-up is closed right now. " + support + "</p>");
           return;
         }
-        if (info.autoUser) usernameField.hidden = true;
         return fetch(UC.panelUrl("signup/getPlans"), { credentials: "same-origin", cache: "no-store" })
           .then(function (response) { return response.json(); })
           .then(function (json) {
@@ -298,8 +296,9 @@
         }
         if (v("city").length < 2) errors.city = "Enter your city.";
         if (v("state").length < 2) errors.state = "Enter your state or region.";
-        var username = usernameField.hidden ? "" : v("username");
-        if (username && (username.length < 5 || /\s/.test(username))) errors.username = "Use at least 5 letters or numbers, with no spaces.";
+        var username = v("username");
+        if (!username) errors.username = "Choose a username.";
+        else if (!validUsername(username)) errors.username = "Use 5 to 20 letters, numbers, _ . or -, starting with a letter or number (not 0).";
         var password = $("password").value;
         if (password.length < 6) errors.password = "Use at least 6 characters.";
         else if (/\s/.test(password)) errors.password = "Passwords cannot contain spaces.";
@@ -311,7 +310,14 @@
       }
 
       var fields = ["firstname", "lastname", "email", "phone", "telegram", "city", "state", "company_name", "username", "password", "password2", "accept_terms", "id_plan"];
-      $("telegram").addEventListener("blur", function () { this.value = UC.telegramHandle(this.value); });
+      // MagnusBilling: no spaces, starts with a letter or 1-9, at most 20 characters. Kept to characters safe in a SIP username.
+      function validUsername(name) { return /^[A-Za-z1-9][A-Za-z0-9_.-]{4,19}$/.test(name); }
+      $("telegram").addEventListener("blur", function () {
+        this.value = UC.telegramHandle(this.value);
+        // Suggest the Telegram username as the account username; the customer can change it.
+        var suggestion = this.value.toLowerCase();
+        if (!$("username").value.trim() && validUsername(suggestion)) $("username").value = suggestion;
+      });
       function showErrors(errors) {
         var first = null;
         fields.forEach(function (name) {
@@ -527,7 +533,7 @@
           city: $("city").value.trim(),
           state: $("state").value.trim(),
           company_name: $("company_name").value.trim(),
-          username: usernameField.hidden ? "" : $("username").value.trim(),
+          username: $("username").value.trim(),
           password: $("password").value,
           password2: $("password2").value,
           accept_terms: 1
