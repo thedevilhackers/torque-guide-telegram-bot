@@ -214,6 +214,32 @@
   };
   UC._sha1Js = function (text) { return sha1Js(utf8(text)); };
 
+  // The password exactly as MagnusBilling's own login screen sends it: SHA-1 in CAPITAL hex, of the text
+  // encoded the way its SHA1() does (\r\n -> \n, each UTF-16 unit as 1-3 bytes). Newer MagnusBilling
+  // versions compare it as it is, so a lower-case hash is "Username and password combination is invalid".
+  function panelBytes(text) {
+    text = String(text).replace(/\r\n/g, "\n");
+    var out = [];
+    for (var i = 0; i < text.length; i += 1) {
+      var c = text.charCodeAt(i);
+      if (c < 128) out.push(c);
+      else if (c < 2048) out.push((c >> 6) | 192, (c & 63) | 128);
+      else out.push((c >> 12) | 224, ((c >> 6) & 63) | 128, (c & 63) | 128);
+    }
+    return new Uint8Array(out);
+  }
+  UC.panelHash = function (password) {
+    var bytes = panelBytes(password);
+    var upper = function (h) { return h.toUpperCase(); };
+    if (window.crypto && crypto.subtle && window.isSecureContext) {
+      return crypto.subtle.digest("SHA-1", bytes).then(function (digest) {
+        var v = new DataView(digest);
+        return upper(hex([v.getUint32(0), v.getUint32(4), v.getUint32(8), v.getUint32(12), v.getUint32(16)]));
+      }, function () { return upper(sha1Js(bytes)); });
+    }
+    return Promise.resolve(upper(sha1Js(bytes)));
+  };
+
   // ---------------------------------------------------------------- MagnusBilling panel
 
   function readVar(js, name) {

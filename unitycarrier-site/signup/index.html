@@ -486,7 +486,7 @@
         if (!handle || !UC.addonPath() || !bot || !username) { tgManual(); return; }
         tgShow("working", "Last step", "Activate in Telegram", "<p>Getting your activation link ready…</p>");
         tgStatus("Connecting…", true);
-        UC.sha1(password)
+        UC.panelHash(password)
           .then(function (hash) { tg.hash = hash; return signIn(); })
           .then(requestLink)
           .catch(tgManual);

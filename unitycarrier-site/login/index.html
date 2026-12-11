@@ -186,7 +186,7 @@
         UC.notice(loginNotice);
         UC.busy(button, true, "Logging in…");
 
-        Promise.all([UC.sha1(password), UC.panelInfo().then(function (info) { return UC.captcha(info, "login"); })])
+        Promise.all([UC.panelHash(password), UC.panelInfo().then(function (info) { return UC.captcha(info, "login"); })])
           .then(function (results) {
             return UC.panelPost("authentication/login", { user: user, password: results[0], key: results[1] || undefined });
           })

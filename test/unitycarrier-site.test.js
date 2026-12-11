@@ -51,3 +51,11 @@ test("sign-up asks for a Telegram username and activates the account through the
   const js = readFileSync(join(site, "uc-assets/site.js"), "utf8");
   assert.ok(js.includes('"/uc-assets/vendor/qrcode.js"') && existsSync(join(site, "uc-assets/vendor/qrcode.js")), "QR code library is bundled");
 });
+
+test("login and sign-up send the password hash in capitals, like MagnusBilling's own login", () => {
+  const js = readFileSync(join(site, "uc-assets/site.js"), "utf8");
+  assert.match(js, /UC\.panelHash = function/);
+  assert.match(js, /h\.toUpperCase\(\)/);
+  assert.match(readFileSync(join(site, "login/index.html"), "utf8"), /UC\.panelHash\(password\)/);
+  assert.match(readFileSync(join(site, "signup/index.html"), "utf8"), /UC\.panelHash\(password\)/);
+});
