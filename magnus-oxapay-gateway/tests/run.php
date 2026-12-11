@@ -442,10 +442,10 @@ function tgSay(\Gateway\App $app, FakeServices $fake, $chatId, string $text, str
     return end($replies) ?: [];
 }
 
-function tgTap(\Gateway\App $app, FakeServices $fake, $chatId, string $data): array
+function tgTap(\Gateway\App $app, FakeServices $fake, $chatId, string $data, string $username = 'boss'): array
 {
     $app->bot()->handleUpdate(['callback_query' => [
-        'id' => 'cb' . mt_rand(), 'data' => $data, 'from' => ['id' => $chatId, 'username' => 'boss'], 'message' => ['chat' => ['id' => $chatId]],
+        'id' => 'cb' . mt_rand(), 'data' => $data, 'from' => ['id' => $chatId, 'username' => $username], 'message' => ['chat' => ['id' => $chatId]],
     ]]);
     $replies = messagesTo($fake, (string) $chatId);
 
@@ -1342,6 +1342,107 @@ test('panel add-on: account checks, overview and page token', function () {
     throwsUserError(function () use ($disabled) { $disabled->overview(); }, 'account_disabled');
     [$gone] = makePanel($app, 404, 'ghost');
     throwsUserError(function () use ($gone) { $gone->overview(); }, 'not_logged_in');
+});
+
+test('sign-up activation: new account is activated and linked in Telegram, only by the given username', function () {
+    [$app, $fake] = makeApp(['telegram' => ['admin_chat_ids' => [999]]]);
+    $fake->users[30] = ['id' => 30, 'username' => '7123456', 'credit' => 0, 'active' => 2, 'firstname' => 'Ada', 'lastname' => 'Lovelace'];
+    [$panel, $pdo] = makePanel($app, 30, '7123456');
+    $pdo->exec("INSERT INTO pkg_user VALUES (30, '7123456', 0, 2, 'Ada', 'Lovelace', 'ada@example.test', 0, '')");
+
+    // The normal panel refuses accounts waiting for activation; the sign-up actions work.
+    throwsUserError(function () use ($panel) { $panel->overview(); }, 'account_disabled');
+    same(['active' => false, 'linked' => 0], $panel->activationStatus());
+    throwsUserError(function () use ($panel) { $panel->activationLink('ab'); }, 'bad_telegram');
+    throwsUserError(function () use ($panel) { $panel->activationLink('1adalove'); }, 'bad_telegram');
+    $first = $panel->activationLink('@Ada_Lovelace');
+    same(false, $first['active']);
+    check((bool) preg_match('~^https://t\.me/testpay_bot\?start=a_([a-f0-9]{16})$~', $first['link'], $m1), 'activation link ' . $first['link']);
+    $link = $panel->activationLink('ada_lovelace');
+    preg_match('~start=a_([a-f0-9]{16})$~', $link['link'], $m);
+    $token = $m[1];
+
+    // An activation link is not an invite link, and only the newest one works.
+    $reply = tgSay($app, $fake, 601, '/start l_' . $token, 'ada_lovelace');
+    check(strpos($reply['text'], 'not valid any more') !== false, 'a_ token refused as l_');
+    $reply = tgSay($app, $fake, 601, '/start a_' . $m1[1], 'ada_lovelace');
+    check(strpos($reply['text'], 'not valid any more') !== false, 'older link replaced by the newer one');
+
+    // Other Telegram users cannot use it.
+    $reply = tgSay($app, $fake, 602, '/start a_' . $token, 'mallory');
+    check(strpos($reply['text'], 'but you are <b>@mallory</b>') !== false, 'wrong username refused: ' . $reply['text']);
+    $app->bot()->handleUpdate(['message' => ['chat' => ['id' => 603, 'type' => 'private'], 'from' => ['id' => 603, 'first_name' => 'X'], 'text' => '/start a_' . $token]]);
+    $noName = messagesTo($fake, '603');
+    check(strpos(end($noName)['text'], 'has no username yet') !== false, 'no username refused');
+    $reply = tgTap($app, $fake, 602, 'act:' . $token, 'mallory');
+    check(strpos($reply['text'], 'but you are') !== false, 'forged button refused');
+    same(2, $fake->users[30]['active'], 'still waiting');
+
+    // The right person: Start, then the button.
+    $ask = tgSay($app, $fake, 601, '/start a_' . $token, 'Ada_Lovelace');
+    check(strpos($ask['text'], 'activate your new account <code>7123456</code> (Ada Lovelace)') !== false, 'asks to activate: ' . $ask['text']);
+    $button = findButton($ask, 'Activate my account');
+    same('act:' . $token, $button);
+    tgTap($app, $fake, 601, $button, 'ada_lovelace');
+    same(1, $fake->users[30]['active'], 'activated in MagnusBilling');
+    same('7123456', $app->customers()->linkedUsername('601'), 'linked');
+    $texts = array_column(messagesTo($fake, '601'), 'text');
+    check(count(array_filter($texts, function ($t) { return strpos($t, 'is active and connected to this Telegram') !== false; })) === 1, 'customer told');
+    $admin = array_column(messagesTo($fake, '999'), 'text');
+    check(strpos((string) end($admin), 'New account <code>7123456</code> activated through Telegram by @ada_lovelace') !== false, 'admins told: ' . end($admin));
+
+    // Used once.
+    $again = tgTap($app, $fake, 601, $button, 'ada_lovelace');
+    check(strpos($again['text'], 'already used') !== false, 'works once');
+    $pdo->exec('UPDATE pkg_user SET active = 1 WHERE id = 30');
+    same(['active' => true, 'linked' => 1], $panel->activationStatus(), 'website sees it');
+});
+
+test('sign-up activation: confirmed by email first, blocked accounts, MagnusBilling down, Not now', function () {
+    [$app, $fake] = makeApp();
+    $fake->users[31] = ['id' => 31, 'username' => '7000031', 'credit' => 0, 'active' => 1];
+    [$panel, $pdo] = makePanel($app, 31, '7000031');
+    $pdo->exec("INSERT INTO pkg_user VALUES (31, '7000031', 0, 1, '', '', '', 0, '')");
+    $link = $panel->activationLink('grace_h');
+    same(true, $link['active']);
+    $token = substr($link['link'], -16);
+    $ask = tgSay($app, $fake, 611, '/start a_' . $token, 'grace_h');
+    $button = findButton($ask, 'Connect my account');
+    $reply = tgTap($app, $fake, 611, 'actno', 'grace_h');
+    check(strpos($reply['text'], 'nothing was changed') !== false, 'Not now');
+    tgTap($app, $fake, 611, $button, 'grace_h');
+    same('7000031', $app->customers()->linkedUsername('611'), 'already active: linked only');
+    $texts = array_column(messagesTo($fake, '611'), 'text');
+    check(count(array_filter($texts, function ($t) { return strpos($t, 'is connected to this Telegram') !== false; })) === 1, 'connected message');
+
+    // Blocked in MagnusBilling: no link, nothing changes.
+    $fake->users[32] = ['id' => 32, 'username' => '7000032', 'credit' => 0, 'active' => 2];
+    [$panel2, $pdo2] = makePanel($app, 32, '7000032');
+    $pdo2->exec("INSERT INTO pkg_user VALUES (32, '7000032', 0, 2, '', '', '', 0, '')");
+    $token2 = substr($panel2->activationLink('linus_t')['link'], -16);
+    $fake->users[32]['active'] = 0;
+    $reply = tgSay($app, $fake, 612, '/start a_' . $token2, 'linus_t');
+    check(strpos($reply['text'], 'is blocked') !== false, 'blocked account');
+    $pdo2->exec('UPDATE pkg_user SET active = 0 WHERE id = 32');
+    throwsUserError(function () use ($panel2) { $panel2->activationLink('linus_t'); }, 'account_disabled');
+
+    // MagnusBilling refuses the update: the link stays usable.
+    $fake->users[33] = ['id' => 33, 'username' => '7000033', 'credit' => 0, 'active' => 2];
+    [$panel3, $pdo3] = makePanel($app, 33, '7000033');
+    $pdo3->exec("INSERT INTO pkg_user VALUES (33, '7000033', 0, 2, '', '', '', 0, '')");
+    $token3 = substr($panel3->activationLink('marie_c')['link'], -16);
+    $fake->failMagnusUpdate = true;
+    $reply = tgTap($app, $fake, 613, 'act:' . $token3, 'marie_c');
+    check(strpos($reply['text'], 'could not activate') !== false, 'friendly error: ' . $reply['text']);
+    same(null, $app->customers()->linkedUsername('613'), 'not linked');
+    $fake->failMagnusUpdate = false;
+    tgTap($app, $fake, 613, 'act:' . $token3, 'marie_c');
+    same(1, $fake->users[33]['active'], 'second try works');
+
+    // Telegram off in the gateway.
+    [$off] = makeApp(['telegram' => ['enabled' => false]]);
+    [$panel4] = makePanel($off, 7, 'alice');
+    throwsUserError(function () use ($panel4) { $panel4->activationLink('alice_tg'); }, 'telegram_off');
 });
 
 test('panel add-on: top-up for the logged-in account only', function () {

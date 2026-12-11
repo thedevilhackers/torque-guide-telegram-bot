@@ -5,6 +5,7 @@
  *
  *   ?tab=topup      balance, crypto top-up and recent payments
  *   ?tab=security   Connect Telegram and two-step login
+ *   POST actions activate_telegram / activation_status: the website's sign-up page (account activation in Telegram)
  *   ?ping=1         health check used by the installer
  *
  * It must be opened on the same domain as the panel, so the browser sends the panel's login cookie.
@@ -62,6 +63,13 @@ if ($isPost) {
                 break;
             case 'telegram':
                 $result = $panel->telegramLink();
+                break;
+            case 'activate_telegram':
+                // Used by the website's sign-up page right after a new account was created and logged in.
+                $result = $panel->activationLink((string) ($input['telegram'] ?? ''));
+                break;
+            case 'activation_status':
+                $result = $panel->activationStatus();
                 break;
             case 'twostep_start':
                 $result = $panel->twoStepStart();

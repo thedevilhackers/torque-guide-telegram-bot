@@ -214,6 +214,63 @@ final class Panel
         return ['link' => $customers->inviteLink($token)];
     }
 
+    // ------------------------------------------------------ sign-up activation
+
+    /**
+     * The logged-in account, also while it waits for activation after sign-up (MagnusBilling active = 2).
+     *
+     * @return array<string,mixed>
+     */
+    private function newAccount(): array
+    {
+        $user = $this->magnus->user($this->session['id_user']);
+        if ($user === null || strcasecmp((string) $user['username'], $this->session['username']) !== 0) {
+            throw new UserError('not_logged_in', 'Please log in to the customer panel again.', 401);
+        }
+        if ((int) ($user['active'] ?? 1) === 0) {
+            throw new UserError('account_disabled', 'This account is disabled. Please contact support.', 403);
+        }
+
+        return $user;
+    }
+
+    /**
+     * One-time link for the website's sign-up page: the customer presses Start in the bot, confirms there,
+     * and the bot activates the account (if it is still waiting) and connects that Telegram to it.
+     * Only $telegram (a Telegram username) can use the link.
+     *
+     * @return array{link:string, active:bool}
+     */
+    public function activationLink(string $telegram): array
+    {
+        if (!$this->telegramEnabled()) {
+            throw new UserError('telegram_off', 'Telegram is not available right now.', 503);
+        }
+        $handle = (string) preg_replace('/^@+/', '', trim($telegram));
+        if (!preg_match('/^[A-Za-z][A-Za-z0-9_]{4,31}$/', $handle)) {
+            throw new UserError('bad_telegram', 'Enter your Telegram username, like @yourname.');
+        }
+        $user = $this->newAccount();
+        $this->limit('panel_act', 10, 600, 'Too many links created. Please wait a few minutes.');
+        $customers = $this->app->customers();
+        $token = $customers->createActivation((string) $user['username'], $handle);
+
+        return ['link' => $customers->activationLink($token), 'active' => (int) ($user['active'] ?? 1) === 1];
+    }
+
+    /**
+     * @return array{active:bool, linked:int}
+     */
+    public function activationStatus(): array
+    {
+        $user = $this->newAccount();
+
+        return [
+            'active' => (int) ($user['active'] ?? 1) === 1,
+            'linked' => count($this->app->customers()->chatsForUsername((string) $user['username'])),
+        ];
+    }
+
     private function telegramEnabled(): bool
     {
         $tg = $this->app->config['telegram'];

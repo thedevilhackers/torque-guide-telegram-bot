@@ -514,6 +514,13 @@ How it fits in:
 - The pages only work for someone fully logged in to the panel, including the two-step code if that is on. Every action applies to that person's own account.
 - The QR code is drawn in the browser, so the secret key is never sent to an outside service.
 
+**Sign-up activation in Telegram (website).** The Unity Carrier website's sign-up page (branch `claude/festive-mendel-491a6v`, folder `unitycarrier-site`) asks for the customer's Telegram username. Right after MagnusBilling creates the account (status "pending", waiting for confirmation), the page logs it in and calls two add-on actions:
+
+- `activate_telegram` (with `telegram`, the username) returns a one-time link `t.me/<bot>?start=a_<token>`. It works once, for 7 days, and only the newest link of an account works. Up to 10 links per 10 minutes.
+- `activation_status` returns `active` and `linked`, so the page can show when it is done.
+
+In the bot, the customer presses **Start** and gets "Welcome to …" with **✅ Activate my account**. The bot only accepts it from the Telegram username typed on the form; anyone else is told whose link it is. The button turns the account on in MagnusBilling (`active = 1`, the same API call as ✅ Unblock), links the chat to it, and tells the admins: "🆕 New account … activated through Telegram by @…". If the account was already confirmed by email, the button only connects Telegram. Blocked accounts are refused. MagnusBilling's own email confirmation link keeps working too.
+
 Install it after updating the gateway:
 
 ```bash

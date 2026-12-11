@@ -7,8 +7,10 @@ namespace Gateway;
 /**
  * Telegram users of the bot and their links to MagnusBilling accounts.
  *
- * Accounts are linked only through single-use invite links that an admin creates
- * (t.me/<bot>?start=l_<token>), so nobody can attach themselves to someone else's account.
+ * Accounts are linked only through single-use links, so nobody can attach themselves to someone else's account:
+ *   t.me/<bot>?start=l_<token>  invite created by an admin or by the logged-in customer in the panel
+ *   t.me/<bot>?start=a_<token>  sign-up activation: created for a new account that is logged in, and only
+ *                               accepted from the Telegram username the customer gave when signing up
  */
 final class Customers
 {
@@ -87,7 +89,7 @@ final class Customers
         }
         $db = $this->app->db();
         $claimed = $db->run(
-            'UPDATE ' . $this->t('invites') . ' SET used_by = ?, used_at = ? WHERE token = ? AND used_by IS NULL AND expires_at >= ?',
+            'UPDATE ' . $this->t('invites') . " SET used_by = ?, used_at = ? WHERE token = ? AND kind = 'link' AND used_by IS NULL AND expires_at >= ?",
             [$chatId, time(), $token, time()]
         );
         if ($claimed === 0) {
@@ -95,14 +97,86 @@ final class Customers
         }
         $invite = $db->one('SELECT magnus_username FROM ' . $this->t('invites') . ' WHERE token = ?', [$token]);
         $username = (string) ($invite['magnus_username'] ?? '');
-        $this->touch($chatId, []);
-        $db->run(
-            'UPDATE ' . $this->t('tg_users') . ' SET magnus_username = ?, linked_at = ? WHERE chat_id = ?',
-            [$username, time(), $chatId]
-        );
-        $this->app->log('info', 'Telegram linked to account', ['user' => $username, 'chat' => $chatId]);
+        $this->link($chatId, $username);
 
         return $username;
+    }
+
+    public function link(string $chatId, string $magnusUsername): void
+    {
+        $this->touch($chatId, []);
+        $this->app->db()->run(
+            'UPDATE ' . $this->t('tg_users') . ' SET magnus_username = ?, linked_at = ? WHERE chat_id = ?',
+            [$magnusUsername, time(), $chatId]
+        );
+        $this->app->log('info', 'Telegram linked to account', ['user' => $magnusUsername, 'chat' => $chatId]);
+    }
+
+    // ------------------------------------------------------- sign-up activation
+
+    /**
+     * Activation link for a new account; only the newest one of an account works.
+     */
+    public function createActivation(string $magnusUsername, string $tgUsername): string
+    {
+        $db = $this->app->db();
+        $db->run(
+            'UPDATE ' . $this->t('invites') . " SET expires_at = ? WHERE magnus_username = ? AND kind = 'activate' AND used_by IS NULL",
+            [time() - 1, $magnusUsername]
+        );
+        $token = bin2hex(random_bytes(8));
+        $db->insert('invites', [
+            'token' => $token,
+            'magnus_username' => $magnusUsername,
+            'created_by' => 'signup',
+            'created_at' => time(),
+            'expires_at' => time() + self::INVITE_TTL,
+            'kind' => 'activate',
+            'tg_username' => substr($tgUsername, 0, 64),
+        ]);
+        $this->app->log('info', 'Telegram activation link created', ['user' => $magnusUsername, 'telegram' => $tgUsername]);
+
+        return $token;
+    }
+
+    public function activationLink(string $token): string
+    {
+        $bot = ltrim((string) $this->app->config['telegram']['bot_username'], '@');
+
+        return 'https://t.me/' . $bot . '?start=a_' . $token;
+    }
+
+    /**
+     * An unused, unexpired activation link.
+     *
+     * @return array{magnus_username:string, tg_username:string}|null
+     */
+    public function activation(string $token): ?array
+    {
+        if (!preg_match('/^[a-f0-9]{16}$/', $token)) {
+            return null;
+        }
+        $row = $this->app->db()->one(
+            'SELECT magnus_username, tg_username FROM ' . $this->t('invites') . " WHERE token = ? AND kind = 'activate' AND used_by IS NULL AND expires_at >= ?",
+            [$token, time()]
+        );
+
+        return $row === null ? null : ['magnus_username' => (string) $row['magnus_username'], 'tg_username' => (string) ($row['tg_username'] ?? '')];
+    }
+
+    /** Marks the activation link used by $chatId. False if someone else used it first or it expired. */
+    public function claimActivation(string $token, string $chatId): bool
+    {
+        return $this->app->db()->run(
+            'UPDATE ' . $this->t('invites') . " SET used_by = ?, used_at = ? WHERE token = ? AND kind = 'activate' AND used_by IS NULL AND expires_at >= ?",
+            [$chatId, time(), $token, time()]
+        ) > 0;
+    }
+
+    /** Makes a claimed activation link usable again (the account could not be activated). */
+    public function releaseActivation(string $token): void
+    {
+        $this->app->db()->run('UPDATE ' . $this->t('invites') . " SET used_by = NULL, used_at = NULL WHERE token = ? AND kind = 'activate'", [$token]);
     }
 
     public function linkedUsername(string $chatId): ?string

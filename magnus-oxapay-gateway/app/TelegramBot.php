@@ -8,7 +8,8 @@ namespace Gateway;
  * Telegram bot: customers top up from chat, admins get payment alerts and a few commands.
  *
  * Customer:  /start  /topup [username] [amount]  /status <order>  /myorders  /cancel  /id  /help
- *            menu buttons, deep links t.me/<bot>?start=u_<username> (top up) and ?start=o_<order> (follow an order)
+ *            menu buttons, deep links t.me/<bot>?start=u_<username> (top up) and ?start=o_<order> (follow an order),
+ *            ?start=l_<token> (link an account) and ?start=a_<token> (activate a new account from the website's sign-up)
  * Admin:     /recent  /find <username>  /order <id>  /retry <id>  /balance <username>  /stats
  *            /sip <sip|username>  /callerid <sip> <number>  /webrtc <sip> [on|off]  /recording|/cdr <username> [on|off]
  *            /addcredit <username> <amount> [note]
@@ -46,6 +47,9 @@ final class TelegramBot
 
     /** @var string who sent the update being handled, for the audit log */
     private $actor = 'unknown';
+
+    /** @var array<string,mixed> Telegram "from" of the update being handled */
+    private $from = [];
 
     public function __construct(App $app)
     {
@@ -89,6 +93,7 @@ final class TelegramBot
     {
         $from = $update['message']['from'] ?? ($update['callback_query']['from'] ?? []);
         $this->actor = self::actorName(is_array($from) ? $from : []);
+        $this->from = is_array($from) ? $from : [];
         $chat = $update['message']['chat'] ?? ($update['callback_query']['message']['chat'] ?? null);
         if (is_array($chat) && ($chat['type'] ?? '') === 'private' && isset($chat['id'])) {
             try {
@@ -165,6 +170,10 @@ final class TelegramBot
                 }
                 if (strpos($payload, 'l_') === 0) {
                     $this->acceptInvite($chatId, substr($payload, 2), $admin);
+                    return;
+                }
+                if (strpos($payload, 'a_') === 0) {
+                    $this->askActivation($chatId, substr($payload, 2));
                     return;
                 }
                 if (strpos($payload, 'r_') === 0) {
@@ -455,6 +464,15 @@ final class TelegramBot
         }
         if ($data === 'pw' || strpos($data, 'pw:') === 0) {
             $this->onPasswordButton($chatId, $data);
+            return;
+        }
+
+        if (strpos($data, 'act:') === 0) {
+            $this->activate($chatId, substr($data, 4));
+            return;
+        }
+        if ($data === 'actno') {
+            $this->say($chatId, 'OK, nothing was changed. Tap the link on the sign-up page again when you are ready.');
             return;
         }
 
@@ -1640,6 +1658,127 @@ final class TelegramBot
         $this->sendWelcome($chatId, $admin);
         $this->sendMyAccount($chatId);
         $this->notifyOtherAdmins('', '🔗 Account <code>' . self::e($username) . '</code> was linked to Telegram ' . self::e($this->actor));
+    }
+
+    // ------------------------------------------------- sign-up activation (website)
+
+    /**
+     * /start a_<token>: a new customer from the website's sign-up page. Shows the account and asks them to confirm.
+     */
+    private function askActivation(string $chatId, string $token): void
+    {
+        $invite = $this->app->customers()->activation($token);
+        if ($invite === null) {
+            $this->say($chatId, 'This activation link is not valid any more (it works once, within 7 days, and only the newest link of an account works). Open the sign-up page again for a new link, or contact support.');
+            return;
+        }
+        if (!$this->isTelegramUser($chatId, $invite['tg_username'])) {
+            return;
+        }
+        $user = $this->activationAccount($chatId, $invite['magnus_username']);
+        if ($user === null) {
+            return;
+        }
+        $waiting = (int) ($user['active'] ?? 1) !== 1;
+        $name = trim((string) ($user['firstname'] ?? '') . ' ' . (string) ($user['lastname'] ?? ''));
+        $account = '<code>' . self::e((string) $user['username']) . '</code>' . ($name !== '' ? ' (' . self::e($name) . ')' : '');
+        $this->say($chatId, '👋 <b>Welcome to ' . self::e((string) $this->app->config['site']['name']) . "!</b>
+
+"
+            . ($waiting
+                ? 'Tap the button to activate your new account ' . $account . ' and connect it to this Telegram.'
+                : 'Tap the button to connect your account ' . $account . ' to this Telegram.')
+            . "
+Top-ups, payments and balance alerts then come to you here.", [
+            'reply_markup' => ['inline_keyboard' => [
+                [['text' => $waiting ? '✅ Activate my account' : '✅ Connect my account', 'callback_data' => 'act:' . $token]],
+                [['text' => 'Not now', 'callback_data' => 'actno']],
+            ]],
+        ]);
+    }
+
+    /**
+     * The "Activate my account" button: activates the MagnusBilling account if it is still waiting for
+     * confirmation (active = 2), links this chat to it, and tells the admins.
+     */
+    private function activate(string $chatId, string $token): void
+    {
+        $customers = $this->app->customers();
+        $invite = $customers->activation($token);
+        if ($invite === null) {
+            $this->say($chatId, 'This activation link was already used or has expired. Send /myaccount to see the account linked to this Telegram.');
+            return;
+        }
+        if (!$this->isTelegramUser($chatId, $invite['tg_username'])) {
+            return;
+        }
+        $user = $this->activationAccount($chatId, $invite['magnus_username']);
+        if ($user === null) {
+            return;
+        }
+        if (!$customers->claimActivation($token, $chatId)) {
+            $this->say($chatId, 'This activation link was already used. Send /myaccount to see the account linked to this Telegram.');
+            return;
+        }
+        $username = (string) $user['username'];
+        $activated = false;
+        if ((int) ($user['active'] ?? 1) !== 1) {
+            try {
+                $this->app->magnus()->updateRecord('user', (int) $user['id'], ['active' => 1]);
+                $activated = true;
+            } catch (\Throwable $e) {
+                $customers->releaseActivation($token);
+                $this->app->log('error', 'Sign-up activation failed', ['user' => $username, 'error' => $e->getMessage()]);
+                throw new UserError('activation_failed', 'We could not activate your account just now. Please tap the button again in a minute, or contact support.', 502);
+            }
+            $this->app->log('info', 'Account activated through Telegram', ['user' => $username, 'telegram' => $this->actor]);
+        }
+        $customers->link($chatId, $username);
+        $this->say($chatId, '✅ Your account <code>' . self::e($username) . '</code> is ' . ($activated ? 'active and ' : '')
+            . "connected to this Telegram.\nYou will get a message here whenever credit is added.");
+        $this->sendWelcome($chatId, $this->app->isAdminChat($chatId));
+        $this->sendMyAccount($chatId);
+        $this->notifyOtherAdmins('', ($activated ? '🆕 New account <code>' . self::e($username) . '</code> activated through Telegram by ' : '🔗 Account <code>' . self::e($username) . '</code> was linked to Telegram ') . self::e($this->actor));
+    }
+
+    /**
+     * Activation links only work from the Telegram username the customer typed when signing up.
+     */
+    private function isTelegramUser(string $chatId, string $expected): bool
+    {
+        $expected = ltrim($expected, '@');
+        if ($expected === '') {
+            return true;
+        }
+        $actual = (string) ($this->from['username'] ?? '');
+        if ($actual === '') {
+            $this->say($chatId, 'This link is for the Telegram username <b>@' . self::e($expected) . '</b>, and your Telegram has no username yet. Set it in Telegram: <b>Settings → Username</b>, then tap the link again.');
+            return false;
+        }
+        if (strcasecmp($actual, $expected) !== 0) {
+            $this->say($chatId, 'This link is for Telegram <b>@' . self::e($expected) . '</b>, but you are <b>@' . self::e($actual) . '</b>. Open it from @' . self::e($expected) . ', or change the Telegram username on the sign-up page to get a new link.');
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * @return array<string,mixed>|null the MagnusBilling account, or null (and a message) if it cannot be used
+     */
+    private function activationAccount(string $chatId, string $username): ?array
+    {
+        $user = $this->payments()->lookupUser($username);
+        if ($user === null) {
+            $this->say($chatId, 'The account <code>' . self::e($username) . '</code> was not found. Please contact support.');
+            return null;
+        }
+        if ((int) ($user['active'] ?? 1) === 0) {
+            $this->say($chatId, 'The account <code>' . self::e($username) . '</code> is blocked. Please contact support.');
+            return null;
+        }
+
+        return $user;
     }
 
     private function sendMyAccount(string $chatId): void

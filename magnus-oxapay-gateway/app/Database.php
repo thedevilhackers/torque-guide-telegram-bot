@@ -286,6 +286,10 @@ final class Database
             note VARCHAR(500) NULL
         )' . $suffix);
 
+        // Sign-up activation links (kind 'activate') carry the Telegram username the customer gave.
+        $this->addColumn('invites', 'kind', "VARCHAR(10) NOT NULL DEFAULT 'link'");
+        $this->addColumn('invites', 'tg_username', 'VARCHAR(64) NULL');
+
         // Referral milestone: a fixed bonus once the friend's top-ups reach referral.milestone_amount.
         $this->addColumn('referrals', 'milestone_status', "VARCHAR(10) NOT NULL DEFAULT ''");
         $this->addColumn('referrals', 'milestone_bonus', 'DECIMAL(14,4) NULL');

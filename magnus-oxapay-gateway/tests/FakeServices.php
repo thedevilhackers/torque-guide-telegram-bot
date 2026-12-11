@@ -37,6 +37,8 @@ final class FakeServices
     public $liveCalls = [];
     /** MagnusBilling setting "API allow multiple user/email" (default 0). */
     public $apiAllowSameEmail = false;
+    /** @var bool user updates fail (MagnusBilling refuses the save) */
+    public $failMagnusUpdate = false;
     /** @var callable|null called with (user id, offer id) when a user's Offer is changed */
     public $onOfferChange = null;
 
@@ -211,6 +213,9 @@ final class FakeServices
 
         if ($post['module'] === 'user' && $post['action'] === 'save' && empty($post['createUser']) && (int) $post['id'] > 0) {
             $id = (int) $post['id'];
+            if ($this->failMagnusUpdate) {
+                return self::json(['success' => false, 'errors' => 'Database is busy']);
+            }
             foreach (['active', 'id_plan', 'id_offer'] as $field) {
                 if (isset($post[$field])) {
                     $this->users[$id][$field] = (int) $post[$field];
