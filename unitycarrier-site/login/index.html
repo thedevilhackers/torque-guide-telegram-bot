@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Log in | Unity Carrier</title>
+  <meta name="description" content="Log in to your Unity Carrier customer panel.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#05070d">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2322d3ee'/%3E%3Cstop offset='1' stop-color='%23a78bfa'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='%230b1120'/%3E%3Cpath d='M10 9v7a6 6 0 0 0 12 0V9' fill='none' stroke='url(%23g)' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+  <link rel="stylesheet" href="/uc-assets/site.css">
+</head>
+<body class="auth-page">
+  <a class="skip" href="#content">Skip to content</a>
+
+  <header class="masthead">
+    <div class="wrap">
+      <a class="brand" href="/" aria-label="Unity Carrier home">
+        <svg class="logo" viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
+          <defs>
+            <linearGradient id="uc-grad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#22d3ee"/>
+              <stop offset="1" stop-color="#a78bfa"/>
+            </linearGradient>
+          </defs>
+          <rect x="0.75" y="0.75" width="30.5" height="30.5" rx="9" fill="#0b1120" stroke="url(#uc-grad)" stroke-opacity="0.7"/>
+          <path d="M10 9v7a6 6 0 0 0 12 0V9" fill="none" stroke="url(#uc-grad)" stroke-width="2.6" stroke-linecap="round"/>
+          <circle cx="16" cy="9.5" r="1.7" fill="#22d3ee"/>
+        </svg>
+        <span class="brand-name">Unity Carrier</span>
+      </a>
+      <div class="head-actions">
+        <a class="btn btn-primary" href="/signup/">Sign up</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="content">
+    <div class="wrap">
+      <div class="auth narrow">
+        <section class="panel" aria-labelledby="login-title">
+          <div id="login-view">
+            <h1 id="login-title">Welcome back</h1>
+            <p class="sub">Log in to your customer panel to manage your SIP lines, balance and calls.</p>
+
+            <noscript>
+              <div class="notice warn" style="margin-bottom:16px"><p>This form needs JavaScript. You can still log in on the <a href="/panel/">classic panel login</a>.</p></div>
+            </noscript>
+
+            <form id="login-form" class="form-grid" novalidate>
+              <div class="field">
+                <label for="user">Username</label>
+                <input class="input" id="user" name="user" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+              </div>
+              <div class="field">
+                <div class="label-row">
+                  <label for="password">Password</label>
+                  <button class="link-btn" type="button" data-show="forgot">Forgot password?</button>
+                </div>
+                <div class="pw">
+                  <input class="input" id="password" name="password" type="password" autocomplete="current-password" required>
+                  <button class="pw-toggle" type="button"></button>
+                </div>
+              </div>
+              <div id="login-notice" hidden></div>
+              <div class="form-actions">
+                <button class="btn btn-primary btn-lg btn-block" type="submit">Log in</button>
+                <p class="alt">New to Unity Carrier? <a href="/signup/">Create an account</a></p>
+              </div>
+            </form>
+          </div>
+
+          <div id="forgot-view" hidden>
+            <h1 id="forgot-title" tabindex="-1">Reset your password</h1>
+            <p class="sub">You reset it in Telegram, from the Telegram connected to your account.</p>
+            <ol class="tg-steps" style="margin:0 0 20px">
+              <li>Tap the button to open <strong data-text="telegram">@UNITYPAYMENT_BOT</strong>.</li>
+              <li>Choose <strong>🎲 Make a new password</strong> or <strong>✏️ Choose my own</strong>.</li>
+              <li>Come back here and log in with the new password.</li>
+            </ol>
+            <div class="form-actions">
+              <a class="btn btn-tg btn-lg btn-block" id="reset-open" href="https://t.me/UNITYPAYMENT_BOT?start=pw" data-link="telegramPassword" target="_blank" rel="noopener">Reset in Telegram</a>
+              <p class="alt">Telegram not connected? Message <a href="https://t.me/UNITYPAYMENT_BOT" data-link="telegram" data-text="telegram">@UNITYPAYMENT_BOT</a> and we help you.</p>
+              <p class="alt"><button class="link-btn" type="button" data-show="login">Back to log in</button></p>
+            </div>
+          </div>
+        </section>
+
+        <aside class="side" aria-label="More options">
+          <div class="box">
+            <h2>Also on Unity Carrier</h2>
+            <ul class="bullets" style="margin-top:12px">
+              <li>Two-step login: if you turned it on, the panel asks for your Google Authenticator code next.</li>
+              <li>After 3 wrong passwords, login is locked for 5 minutes.</li>
+              <li>New accounts are activated in Telegram: press Start in our bot, then tap Activate.</li>
+            </ul>
+          </div>
+          <a class="endpoint" href="https://pay.unitycarrier.com/pay/" data-link="pay">
+            <span class="icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7H5a2 2 0 0 1 0-4h13v4"/><path d="M3 5v14a2 2 0 0 0 2 2h15V7"/><path d="M16 14h.01"/></svg></span>
+            <span><span class="ep-label">Top up</span><span class="ep-value">Add balance with crypto</span></span>
+          </a>
+          <a class="endpoint" href="/webphone/">
+            <span class="icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg></span>
+            <span><span class="ep-label">Webphone</span><span class="ep-value">Call from your browser</span></span>
+          </a>
+          <a class="endpoint" href="https://t.me/UNITYPAYMENT_BOT" data-link="telegram">
+            <span class="icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m22 3-9.5 9.5M22 3l-6.5 18-3-8.5L4 9.5 22 3z"/></svg></span>
+            <span><span class="ep-label">Help on Telegram</span><span class="ep-value" data-text="telegram">@UNITYPAYMENT_BOT</span></span>
+          </a>
+        </aside>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-foot">
+    <div class="wrap foot-inner">
+      <nav aria-label="Footer">
+        <a href="/">Home</a>
+        <a href="/signup/">Create account</a>
+        <a href="/panel/" data-link="panel">Classic panel login</a>
+        <a href="https://terms.unitycarrier.com/terms" data-link="terms">Terms</a>
+      </nav>
+      <p>© <span data-text="year">2026</span> Unity Carrier.</p>
+    </div>
+  </footer>
+
+  <script src="/uc-assets/config.js"></script>
+  <script src="/uc-assets/site.js"></script>
+  <script>
+    (function () {
+      "use strict";
+      var UC = window.UC;
+      var loginView = document.getElementById("login-view");
+      var forgotView = document.getElementById("forgot-view");
+      var loginForm = document.getElementById("login-form");
+      var loginNotice = document.getElementById("login-notice");
+      var userInput = document.getElementById("user");
+      var passInput = document.getElementById("password");
+      var classic = '<a href="' + UC.escape(UC.panelPath()) + '">classic panel login</a>';
+
+      // Load the panel's security token early so the first login is fast; report if the panel is not reachable.
+      UC.panelInfo().catch(function () {
+        UC.notice(loginNotice, "warn", "<p>We could not reach the customer panel just now. Try again in a moment, or use the " + classic + ".</p>");
+      });
+
+      function show(view) {
+        var forgot = view === "forgot";
+        loginView.hidden = forgot;
+        forgotView.hidden = !forgot;
+        if (forgot) {
+          document.getElementById("forgot-title").focus();
+        } else {
+          userInput.focus();
+        }
+      }
+      document.addEventListener("click", function (event) {
+        var button = event.target.closest("[data-show]");
+        if (button) show(button.getAttribute("data-show"));
+      });
+
+      var messages = {
+        "Username and password combination is invalid": "The username or password is wrong. Check them and try again.",
+        "Username is disabled": "This account is disabled. Contact support to turn it back on.",
+        "IP blocked after 3 failing attempts. Wait 5 minutes and try again.": "Too many wrong passwords. Wait 5 minutes, then try again."
+      };
+
+      loginForm.addEventListener("submit", function (event) {
+        event.preventDefault();
+        var user = userInput.value.trim();
+        var password = passInput.value;
+        UC.fieldError(userInput, user ? "" : "Enter your username.");
+        UC.fieldError(passInput, password ? "" : "Enter your password.");
+        if (!user) { userInput.focus(); return; }
+        if (!password) { passInput.focus(); return; }
+
+        var button = loginForm.querySelector("[type=submit]");
+        UC.notice(loginNotice);
+        UC.busy(button, true, "Logging in…");
+
+        Promise.all([UC.panelHash(password), UC.panelInfo().then(function (info) { return UC.captcha(info, "login"); })])
+          .then(function (results) {
+            return UC.panelPost("authentication/login", { user: user, password: results[0], key: results[1] || undefined });
+          })
+          .then(function (result) {
+            var json = result.json;
+            if (json && json.success) {
+              UC.notice(loginNotice, "success", "<p>Logged in. Opening your panel…</p>");
+              button.innerHTML = '<span class="spinner" aria-hidden="true"></span><span>Opening your panel…</span>';
+              window.location.href = UC.panelPath();
+              return;
+            }
+            UC.busy(button, false);
+            if (json && json.msg) {
+              var text = messages[json.msg] || json.msg;
+              UC.notice(loginNotice, "error", "<p>" + UC.escape(text) + "</p>");
+              if (/password/i.test(text)) { passInput.select(); passInput.focus(); }
+            } else {
+              UC.notice(loginNotice, "error", "<p>The panel did not accept the login (error " + result.status + "). Try the " + classic + ".</p>");
+            }
+          })
+          .catch(function () {
+            UC.busy(button, false);
+            UC.notice(loginNotice, "error", "<p>We could not reach the customer panel. Check your connection and try again, or use the " + classic + ".</p>");
+          });
+      });
+
+    })();
+  </script>
+</body>
+</html>

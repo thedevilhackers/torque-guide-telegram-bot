@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Create account | Unity Carrier</title>
+  <meta name="description" content="Create your Unity Carrier VoIP account.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#05070d">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2322d3ee'/%3E%3Cstop offset='1' stop-color='%23a78bfa'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='%230b1120'/%3E%3Cpath d='M10 9v7a6 6 0 0 0 12 0V9' fill='none' stroke='url(%23g)' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+  <link rel="stylesheet" href="/uc-assets/site.css">
+</head>
+<body class="auth-page">
+  <a class="skip" href="#content">Skip to content</a>
+
+  <header class="masthead">
+    <div class="wrap">
+      <a class="brand" href="/" aria-label="Unity Carrier home">
+        <svg class="logo" viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
+          <defs>
+            <linearGradient id="uc-grad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#22d3ee"/>
+              <stop offset="1" stop-color="#a78bfa"/>
+            </linearGradient>
+          </defs>
+          <rect x="0.75" y="0.75" width="30.5" height="30.5" rx="9" fill="#0b1120" stroke="url(#uc-grad)" stroke-opacity="0.7"/>
+          <path d="M10 9v7a6 6 0 0 0 12 0V9" fill="none" stroke="url(#uc-grad)" stroke-width="2.6" stroke-linecap="round"/>
+          <circle cx="16" cy="9.5" r="1.7" fill="#22d3ee"/>
+        </svg>
+        <span class="brand-name">Unity Carrier</span>
+      </a>
+      <div class="head-actions">
+        <a class="btn" href="/login/">Log in</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="content">
+    <div class="wrap">
+      <div class="auth">
+        <section class="panel" aria-labelledby="signup-title">
+          <div id="form-view">
+            <h1 id="signup-title">Create your account</h1>
+            <p class="sub">It takes about a minute. We set up your account and a SIP line, and you activate it in Telegram.</p>
+
+            <noscript>
+              <div class="notice warn" style="margin-bottom:16px"><p>This form needs JavaScript. You can still sign up on the <a href="/panel/">classic panel</a>.</p></div>
+            </noscript>
+            <div id="setup-notice" hidden style="margin-bottom:16px"></div>
+
+            <form id="signup-form" class="form-grid two" novalidate>
+              <div class="field">
+                <label for="firstname">First name</label>
+                <input class="input" id="firstname" name="firstname" type="text" autocomplete="given-name" required minlength="2" maxlength="50">
+              </div>
+              <div class="field">
+                <label for="lastname">Last name</label>
+                <input class="input" id="lastname" name="lastname" type="text" autocomplete="family-name" required minlength="2" maxlength="50">
+              </div>
+              <div class="field">
+                <label for="email">Email</label>
+                <input class="input" id="email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" required>
+                <p class="hint" id="email-hint">Kept on your account. We do not send emails.</p>
+              </div>
+              <div class="field">
+                <label for="phone">Phone number</label>
+                <input class="input" id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required aria-describedby="phone-hint">
+                <p class="hint" id="phone-hint">With country code, for example 1 415 555 0123.</p>
+              </div>
+              <div class="field span-2" id="telegram-field">
+                <label for="telegram">Telegram username</label>
+                <div class="prefix">
+                  <span aria-hidden="true">@</span>
+                  <input class="input" id="telegram" name="telegram" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="60" placeholder="yourname" required aria-describedby="telegram-hint">
+                </div>
+                <p class="hint" id="telegram-hint">You activate your account in Telegram: press Start in <span data-text="telegram">@UNITYPAYMENT_BOT</span> and confirm. Find your username in Telegram under Settings.</p>
+              </div>
+              <div class="field">
+                <label for="city">City</label>
+                <input class="input" id="city" name="city" type="text" autocomplete="address-level2" required minlength="2" maxlength="50">
+              </div>
+              <div class="field">
+                <label for="state">State or region</label>
+                <input class="input" id="state" name="state" type="text" autocomplete="address-level1" required minlength="2" maxlength="50">
+              </div>
+              <div class="field span-2">
+                <label for="company_name">Company <span class="optional">(optional)</span></label>
+                <input class="input" id="company_name" name="company_name" type="text" autocomplete="organization" maxlength="100">
+              </div>
+              <div class="field span-2" id="plan-field" hidden>
+                <label for="id_plan">Plan</label>
+                <select id="id_plan" name="id_plan"></select>
+              </div>
+              <div class="field span-2" id="username-field">
+                <label for="username">Choose a username</label>
+                <input class="input" id="username" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="20" required aria-describedby="username-hint">
+                <p class="hint" id="username-hint">You log in with it, and it is also your SIP username. 5 to 20 letters, numbers, _ . or -, starting with a letter or number.</p>
+              </div>
+              <div class="field">
+                <label for="password">Password</label>
+                <div class="pw">
+                  <input class="input" id="password" name="password" type="password" autocomplete="new-password" required minlength="6" aria-describedby="password-hint">
+                  <button class="pw-toggle" type="button"></button>
+                </div>
+                <div class="meter" id="meter" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+                <p class="hint" id="password-hint">At least 6 characters, no spaces. It is also your SIP line password.</p>
+              </div>
+              <div class="field">
+                <label for="password2">Confirm password</label>
+                <div class="pw">
+                  <input class="input" id="password2" name="password2" type="password" autocomplete="new-password" required>
+                  <button class="pw-toggle" type="button"></button>
+                </div>
+              </div>
+              <div class="hp" aria-hidden="true">
+                <label for="website">Leave this empty</label>
+                <input id="website" name="website" type="text" tabindex="-1" autocomplete="off">
+              </div>
+              <div class="field span-2">
+                <label class="check" for="accept_terms">
+                  <input id="accept_terms" name="accept_terms" type="checkbox" value="1" required>
+                  <span>I have read and accept the <a href="https://terms.unitycarrier.com/terms" data-link="terms" target="_blank" rel="noopener">Terms and Conditions</a>.</span>
+                </label>
+              </div>
+              <div class="span-2" id="signup-notice" hidden></div>
+              <div class="form-actions span-2">
+                <button class="btn btn-primary btn-lg btn-block" type="submit">Create account</button>
+                <p class="alt">Already have an account? <a href="/login/">Log in</a></p>
+              </div>
+            </form>
+          </div>
+
+          <div id="done-view" class="done" hidden>
+            <div class="tick" aria-hidden="true"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg></div>
+            <h1 id="done-title" tabindex="-1">Your account is created</h1>
+            <p class="sub" id="done-msg">One more step: activate it in Telegram.</p>
+            <div class="userbox">
+              <div><span>Your username</span><b id="new-username"></b></div>
+              <button class="btn btn-sm" type="button" data-copy="new-username">Copy</button>
+            </div>
+            <div class="tg" id="tg-box" data-state="working" hidden>
+              <div class="tg-head">
+                <span class="tg-logo" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M21.4 4.1 2.9 11.3c-1.2.5-1.2 1.2-.2 1.5l4.7 1.5 1.8 5.6c.2.6.4.8.9.8.4 0 .6-.2.9-.5l2.3-2.2 4.7 3.5c.9.5 1.5.2 1.7-.8l3.1-14.6c.3-1.3-.5-1.9-1.4-1.5zM8.3 14l9.6-6.1c.5-.3.9-.1.5.2l-8.2 7.4-.3 3.4z"/></svg></span>
+                <div>
+                  <p class="tg-step" id="tg-step">Last step</p>
+                  <h2 id="tg-title">Activate in Telegram</h2>
+                </div>
+              </div>
+              <div class="tg-body">
+                <div>
+                  <div class="tg-text" id="tg-text"><p>Getting your activation link ready…</p></div>
+                  <a class="btn btn-tg btn-lg btn-block" id="tg-open" href="#" target="_blank" rel="noopener" hidden>Open Telegram</a>
+                  <button class="btn btn-block" type="button" id="tg-retry" style="margin-top:10px" hidden>Try again</button>
+                </div>
+                <div class="tg-qr" id="tg-qr" hidden></div>
+              </div>
+              <p class="tg-status" id="tg-status" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span>Connecting…</span></p>
+              <details class="tg-change" id="tg-change" hidden>
+                <summary>Wrong Telegram username?</summary>
+                <form id="tg-change-form" novalidate>
+                  <div class="field">
+                    <label for="tg-new">Your Telegram username</label>
+                    <div class="tg-change-row">
+                      <div class="prefix">
+                        <span aria-hidden="true">@</span>
+                        <input class="input" id="tg-new" name="tg-new" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="60" placeholder="yourname">
+                      </div>
+                      <button class="btn" type="submit" id="tg-new-btn">Get a new link</button>
+                    </div>
+                  </div>
+                </form>
+              </details>
+            </div>
+            <ul class="bullets" style="text-align:left;margin-bottom:24px">
+              <li>Your SIP line uses the same username and password.</li>
+              <li>Add balance before your first call.</li>
+              <li>Change or reset your password any time in the Telegram bot: <strong>🔑 Panel password</strong> → <strong>✏️ Choose my own</strong>.</li>
+            </ul>
+            <div class="form-actions">
+              <a class="btn btn-primary btn-lg btn-block" href="/login/" id="done-login">Log in</a>
+              <a class="btn btn-lg btn-block" href="https://pay.unitycarrier.com/pay/" data-link="pay" id="done-pay">Top up balance</a>
+            </div>
+          </div>
+        </section>
+
+        <aside class="side" aria-label="Why Unity Carrier">
+          <div class="box">
+            <h2>What you get</h2>
+            <ul class="bullets" style="margin-top:12px">
+              <li>A customer panel for your lines, balance and call records</li>
+              <li>A SIP line for your phone system, softphone or the webphone</li>
+              <li>Prepaid billing: you only pay for the calls you make</li>
+              <li>Crypto top-ups and a Telegram bot with low-balance alerts</li>
+              <li>Activate in Telegram: press Start, tap Activate, done</li>
+              <li>Two-step login with Google Authenticator</li>
+            </ul>
+          </div>
+          <div class="box">
+            <h2>Need help?</h2>
+            <p style="margin:8px 0 0;font-size:15px">Message <a href="https://t.me/UNITYPAYMENT_BOT" data-link="telegram" data-text="telegram">@UNITYPAYMENT_BOT</a> on Telegram.</p>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-foot">
+    <div class="wrap foot-inner">
+      <nav aria-label="Footer">
+        <a href="/">Home</a>
+        <a href="/login/">Log in</a>
+        <a href="https://terms.unitycarrier.com/terms" data-link="terms">Terms</a>
+      </nav>
+      <p>© <span data-text="year">2026</span> Unity Carrier.</p>
+    </div>
+  </footer>
+
+  <script src="/uc-assets/config.js"></script>
+  <script src="/uc-assets/site.js"></script>
+  <script>
+    (function () {
+      "use strict";
+      var UC = window.UC;
+      var form = document.getElementById("signup-form");
+      var setupNotice = document.getElementById("setup-notice");
+      var notice = document.getElementById("signup-notice");
+      var submit = form.querySelector("[type=submit]");
+      var planField = document.getElementById("plan-field");
+      var planSelect = document.getElementById("id_plan");
+      var meter = document.getElementById("meter");
+      var $ = function (id) { return document.getElementById(id); };
+      var plans = [];
+      var classic = '<a href="' + UC.escape(UC.panelPath()) + '">classic panel</a>';
+      var support = 'Message <a href="https://t.me/' + UC.escape(UC.cfg.telegramBot || "") + '">@' + UC.escape(UC.cfg.telegramBot || "") + "</a> for help.";
+
+      function closed(html) {
+        UC.notice(setupNotice, "warn", html);
+        submit.disabled = true;
+      }
+
+      // Panel settings (sign-up on or off, automatic usernames) and the plans open for sign-up.
+      UC.panelInfo().then(function (info) {
+        if (!info.enableSignup) {
+          closed("<p>Sign-up is closed right now. " + support + "</p>");
+          return;
+        }
+        return fetch(UC.panelUrl("signup/getPlans"), { credentials: "same-origin", cache: "no-store" })
+          .then(function (response) { return response.json(); })
+          .then(function (json) {
+            var rows = [];
+            if (Array.isArray(json)) rows = json;
+            else if (json) Object.keys(json).forEach(function (key) { if (!rows.length && Array.isArray(json[key])) rows = json[key]; });
+            plans = rows.filter(function (plan) { return plan && plan.id; });
+            var own = plans.filter(function (plan) { return plan.id_user === undefined || String(plan.id_user) === "1"; });
+            if (own.length) plans = own;
+            if (!plans.length) {
+              closed("<p>Sign-up is not open yet. " + support + "</p>");
+              return;
+            }
+            planSelect.innerHTML = plans.map(function (plan) {
+              return '<option value="' + UC.escape(plan.id) + '">' + UC.escape(plan.name || "Plan " + plan.id) + "</option>";
+            }).join("");
+            planField.hidden = plans.length < 2;
+          });
+      }).catch(function () {
+        UC.notice(setupNotice, "warn", "<p>We could not reach the customer panel just now. Try again in a moment, or sign up on the " + classic + ".</p>");
+      });
+
+      function digits(value) { return value.replace(/\D+/g, ""); }
+
+      function strength(value) {
+        if (!value) return 0;
+        var score = 0;
+        if (value.length >= 6) score += 1;
+        if (value.length >= 10) score += 1;
+        if (/[a-z]/.test(value) && /[A-Z]/.test(value)) score += 1;
+        if (/\d/.test(value) && /[^A-Za-z0-9]/.test(value)) score += 1;
+        return Math.max(1, Math.min(4, score));
+      }
+      $("password").addEventListener("input", function () { meter.setAttribute("data-level", strength(this.value)); });
+
+      function check() {
+        var errors = {};
+        var v = function (id) { return $(id).value.trim(); };
+        if (v("firstname").length < 2) errors.firstname = "Enter your first name.";
+        if (v("lastname").length < 2) errors.lastname = "Enter your last name.";
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v("email"))) errors.email = "Enter a valid email address.";
+        if (digits(v("phone")).length < 10) errors.phone = "Enter your phone number with country code (at least 10 digits).";
+        if (!$("telegram-field").hidden) {
+          var handle = UC.telegramHandle(v("telegram"));
+          if (!handle) errors.telegram = "Enter your Telegram username. You activate your account with it.";
+          else if (!UC.validTelegram(handle)) errors.telegram = "Enter your Telegram username, like @yourname: 5 to 32 letters, numbers or _.";
+        }
+        if (v("city").length < 2) errors.city = "Enter your city.";
+        if (v("state").length < 2) errors.state = "Enter your state or region.";
+        var username = v("username");
+        if (!username) errors.username = "Choose a username.";
+        else if (!validUsername(username)) errors.username = "Use 5 to 20 letters, numbers, _ . or -, starting with a letter or number (not 0).";
+        var password = $("password").value;
+        if (password.length < 6) errors.password = "Use at least 6 characters.";
+        else if (/\s/.test(password)) errors.password = "Passwords cannot contain spaces.";
+        else if (["123456", "12345678", "012345"].indexOf(password) >= 0) errors.password = "That password is too easy to guess.";
+        else if (username && password === username) errors.password = "Your password cannot be the same as your username.";
+        if (!errors.password && $("password2").value !== password) errors.password2 = "The passwords do not match.";
+        if (!$("accept_terms").checked) errors.accept_terms = "Please accept the Terms and Conditions.";
+        return errors;
+      }
+
+      var fields = ["firstname", "lastname", "email", "phone", "telegram", "city", "state", "company_name", "username", "password", "password2", "accept_terms", "id_plan"];
+      // MagnusBilling: no spaces, starts with a letter or 1-9, at most 20 characters. Kept to characters safe in a SIP username.
+      function validUsername(name) { return /^[A-Za-z1-9][A-Za-z0-9_.-]{4,19}$/.test(name); }
+      $("telegram").addEventListener("blur", function () {
+        this.value = UC.telegramHandle(this.value);
+        // Suggest the Telegram username as the account username; the customer can change it.
+        var suggestion = this.value.toLowerCase();
+        if (!$("username").value.trim() && validUsername(suggestion)) $("username").value = suggestion;
+      });
+      function showErrors(errors) {
+        var first = null;
+        fields.forEach(function (name) {
+          var input = $(name);
+          var message = errors[name];
+          UC.fieldError(input, message || "");
+          if (message && !first && !(input.closest(".field") || {}).hidden) first = input;
+        });
+        return first;
+      }
+      // Clear a field's error as soon as it is fixed.
+      form.addEventListener("input", function (event) {
+        var input = event.target;
+        if (input.getAttribute("aria-invalid") === "true" && !check()[input.name]) UC.fieldError(input, "");
+      });
+      form.addEventListener("change", function (event) {
+        var input = event.target;
+        if (input.getAttribute("aria-invalid") === "true" && !check()[input.name]) UC.fieldError(input, "");
+      });
+
+      // ------------------------------------------------------------ Activate in Telegram after sign-up
+      // The new account is logged in, and the payment gateway's panel add-on (/pay/panel/) gives a one-time
+      // link t.me/<bot>?start=a_... that only works from the Telegram username typed above. In Telegram the
+      // customer presses Start, then "Activate my account": the bot activates the account and connects that
+      // Telegram to it. This page checks every few seconds and shows when it is done.
+      var bot = UC.cfg.telegramBot || "";
+      var tg = { user: "", hash: "", handle: "", token: "", timer: null, tick: null, until: 0, done: false, retries: 0 };
+      if (!UC.addonPath() || !bot) {
+        // No gateway add-on on this server: no activation links, customers message the bot instead.
+        $("telegram-field").hidden = true;
+      }
+
+      function tgShow(state, step, title, html) {
+        $("tg-box").hidden = false;
+        $("tg-box").setAttribute("data-state", state);
+        $("tg-step").textContent = step;
+        $("tg-title").textContent = title;
+        $("tg-text").innerHTML = html;
+      }
+      function tgStatus(text, spinning) {
+        $("tg-status").hidden = !text;
+        $("tg-status").innerHTML = (spinning ? '<span class="spinner" aria-hidden="true"></span>' : "") + "<span>" + UC.escape(text || "") + "</span>";
+      }
+      function stopPolling() {
+        clearInterval(tg.timer);
+        tg.timer = null;
+      }
+      function every(ms, minutes, tick) {
+        stopPolling();
+        tg.until = Date.now() + minutes * 60 * 1000;
+        tg.tick = tick;
+        tg.timer = setInterval(tick, ms);
+      }
+      document.addEventListener("visibilitychange", function () {
+        // Coming back from the Telegram app: check straight away.
+        if (!document.hidden && tg.timer && tg.tick) tg.tick();
+      });
+
+      // No activation link (add-on or Telegram not available): open the bot and ask us, or try again.
+      function tgManual() {
+        stopPolling();
+        $("tg-qr").hidden = true;
+        $("tg-change").hidden = true;
+        $("tg-open").href = "https://t.me/" + bot;
+        $("tg-open").textContent = "Open @" + bot;
+        $("tg-open").hidden = !bot;
+        $("tg-retry").hidden = !tg.hash || !UC.addonPath();
+        $("done-msg").textContent = "One more step: activate it in Telegram.";
+        tgShow("manual", "Last step", "Activate in Telegram",
+          "<p>We could not make your activation link just now. Tap <strong>Try again</strong> in a minute, or message <strong>@" + UC.escape(bot) +
+          "</strong> with your username <strong>" + UC.escape(tg.user) + "</strong> and we activate it for you.</p>");
+        tgStatus("", false);
+      }
+      $("tg-retry").addEventListener("click", function () {
+        $("tg-retry").hidden = true;
+        tg.retries = 0;
+        signIn().then(requestLink).catch(tgManual);
+      });
+      function tgDone() {
+        if (tg.done) return;
+        tg.done = true;
+        stopPolling();
+        $("tg-open").hidden = true;
+        $("tg-retry").hidden = true;
+        $("tg-qr").hidden = true;
+        $("tg-change").hidden = true;
+        $("done-title").textContent = "Your account is active";
+        $("done-msg").textContent = "You can log in and make calls once you add balance.";
+        tgShow("done", "Done", "Activated in Telegram",
+          "<p>Your account is active and connected to <strong>@" + UC.escape(bot) + "</strong>. Top-ups, payments and balance alerts now come to you in Telegram.</p>");
+        tgStatus("", false);
+        UC.toast("Account activated");
+      }
+
+      // Panel login for the new account, then the add-on's token for that login.
+      function signIn() {
+        return UC.panelPost("authentication/login", { user: tg.user, password: tg.hash })
+          .then(function (result) {
+            if (!result.json || !result.json.success) throw new Error("login");
+            // Logged in: the panel opens without a second login.
+            $("done-login").textContent = "Open your panel";
+            $("done-login").href = UC.panelPath();
+            return UC.addonToken();
+          })
+          .then(function (token) {
+            if (!token) throw new Error("addon-session");
+            tg.token = token;
+          });
+      }
+      // An add-on action. If the login or its token has expired, log in again (a few times at most) and repeat it.
+      function addon(action, data) {
+        return UC.addonPost(tg.token, action, data).catch(function (error) {
+          if ((error.code !== "bad_request" && error.code !== "not_logged_in") || tg.retries >= 3) throw error;
+          tg.retries += 1;
+          return signIn().then(function () { return UC.addonPost(tg.token, action, data); });
+        });
+      }
+
+      function steps() {
+        return "<ol class=\"tg-steps\">" +
+          "<li>Tap the button and press <strong>Start</strong> in Telegram.</li>" +
+          "<li>Tap <strong>✅ Activate my account</strong> in the message from @" + UC.escape(bot) + ".</li>" +
+          "</ol><p class=\"tg-note\">Use the Telegram account <strong>@" + UC.escape(tg.handle) + "</strong>. The link works once, for 7 days.</p>";
+      }
+
+      function requestLink() {
+        $("tg-open").hidden = true;
+        $("tg-retry").hidden = true;
+        $("tg-qr").hidden = true;
+        tgShow("working", "Last step", "Activate in Telegram", "<p>Getting your activation link ready…</p>");
+        tgStatus("Connecting…", true);
+        return addon("activate_telegram", { telegram: tg.handle }).then(showLink);
+      }
+
+      function showLink(data) {
+        if (!data || !data.link) throw new Error("no-link");
+        $("tg-open").href = data.link;
+        $("tg-open").textContent = "Open Telegram and press Start";
+        $("tg-open").hidden = false;
+        $("tg-change").hidden = false;
+        $("tg-new").value = tg.handle;
+        tgShow("ready", "Last step", "Activate in Telegram", steps());
+        tgStatus("Waiting for you to activate in Telegram…", true);
+        if (window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matches) {
+          UC.qr($("tg-qr"), data.link, "QR code: scan with your phone to open Telegram").then(function () { $("tg-qr").hidden = false; }, function () {});
+        }
+        var busy = false;
+        every(4000, 30, function () {
+          if (tg.done || busy) return;
+          if (Date.now() > tg.until) {
+            stopPolling();
+            tgStatus("Still waiting? Open the link again, press Start and tap Activate.", false);
+            return;
+          }
+          busy = true;
+          addon("activation_status", {}).then(function (info) {
+            busy = false;
+            if (info && info.active && Number(info.linked) > 0) tgDone();
+          }, function () { busy = false; /* try again on the next tick */ });
+        });
+      }
+
+      // "Wrong Telegram username?": a new link for another username (the old link stops working).
+      $("tg-change-form").addEventListener("submit", function (event) {
+        event.preventDefault();
+        var input = $("tg-new");
+        var handle = UC.telegramHandle(input.value);
+        input.value = handle;
+        if (!UC.validTelegram(handle)) {
+          UC.fieldError(input, "Enter your Telegram username, like @yourname: 5 to 32 letters, numbers or _.");
+          input.focus();
+          return;
+        }
+        UC.fieldError(input, "");
+        tg.handle = handle;
+        $("tg-change").open = false;
+        requestLink().then(function () { UC.toast("New link for @" + handle); }, tgManual);
+      });
+
+      function activateInTelegram(username, password, handle) {
+        tg.user = username;
+        tg.handle = handle;
+        if (!handle || !UC.addonPath() || !bot || !username) { tgManual(); return; }
+        tgShow("working", "Last step", "Activate in Telegram", "<p>Getting your activation link ready…</p>");
+        tgStatus("Connecting…", true);
+        UC.panelHash(password)
+          .then(function (hash) { tg.hash = hash; return signIn(); })
+          .then(requestLink)
+          .catch(tgManual);
+      }
+
+      form.addEventListener("submit", function (event) {
+        event.preventDefault();
+        if (submit.disabled) return;
+        UC.notice(notice);
+        var first = showErrors(check());
+        if (first) {
+          UC.notice(notice, "error", "<p>Please fix the highlighted fields.</p>");
+          first.focus();
+          return;
+        }
+        if ($("website").value) return; // filled in by a bot
+
+        var plan = plans.filter(function (p) { return String(p.id) === planSelect.value; })[0] || plans[0] || {};
+        var data = {
+          extjs: 1,
+          id_user: plan.id_user || 1,
+          id_plan: plan.id || planSelect.value,
+          firstname: $("firstname").value.trim(),
+          lastname: $("lastname").value.trim(),
+          email: $("email").value.trim(),
+          phone: digits($("phone").value),
+          city: $("city").value.trim(),
+          state: $("state").value.trim(),
+          company_name: $("company_name").value.trim(),
+          username: $("username").value.trim(),
+          password: $("password").value,
+          password2: $("password2").value,
+          accept_terms: 1
+        };
+
+        UC.busy(submit, true, "Creating your account…");
+        UC.panelPost("signup/add", data)
+          .then(function (result) {
+            UC.busy(submit, false);
+            var json = result.json;
+            if (json && (json.success === true || json.success === "true")) {
+              $("new-username").textContent = json.username || data.username;
+              var pay = UC.cfg.payUrl;
+              if (pay && json.username) $("done-pay").href = pay + (pay.indexOf("?") < 0 ? "?" : "&") + "username=" + encodeURIComponent(json.username);
+              $("form-view").hidden = true;
+              $("done-view").hidden = false;
+              $("done-title").focus();
+              window.scrollTo(0, 0);
+              activateInTelegram(json.username || data.username, data.password, $("telegram-field").hidden ? "" : UC.telegramHandle($("telegram").value));
+              return;
+            }
+            if (/Signup disable/i.test(result.text)) {
+              closed("<p>Sign-up is closed right now. " + support + "</p>");
+              return;
+            }
+            if (json && json.errors && typeof json.errors === "object") {
+              var mapped = {};
+              var other = [];
+              Object.keys(json.errors).forEach(function (key) {
+                var list = [].concat(json.errors[key]).join(" ");
+                if (fields.indexOf(key) >= 0 && !($(key).closest(".field") || {}).hidden) mapped[key] = list;
+                else other.push(list);
+              });
+              var firstServer = showErrors(mapped);
+              var html = "<p>We could not create your account. Please check the details below.</p>";
+              if (other.length) html += "<ul>" + other.map(function (m) { return "<li>" + UC.escape(m) + "</li>"; }).join("") + "</ul>";
+              UC.notice(notice, "error", html);
+              if (firstServer) firstServer.focus();
+              return;
+            }
+            UC.notice(notice, "error", "<p>Something went wrong (error " + result.status + "). Try again, or sign up on the " + classic + ".</p>");
+          })
+          .catch(function () {
+            UC.busy(submit, false);
+            UC.notice(notice, "error", "<p>We could not reach the customer panel. Check your connection and try again.</p>");
+          });
+      });
+    })();
+  </script>
+</body>
+</html>

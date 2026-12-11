@@ -1,0 +1,64 @@
+# Unity Carrier website
+
+The public website for Unity Carrier: a home page, a login page, a sign-up page and a browser webphone. It runs on the same server and domain as MagnusBilling (`https://www.unitycarrier.com`).
+
+| Page | Address | What it does |
+| --- | --- | --- |
+| Home | `/` | What Unity Carrier is, founded 2020, based in the United States, how to use it, FAQ. Four quick boxes at the top: **Log in**, **Create account**, **Top up**, **Webphone**. |
+| Log in | `/login/` | Logs in to MagnusBilling and opens the customer panel. **Forgot password?** opens the Telegram bot's password reset. |
+| Create account | `/signup/` | Creates a MagnusBilling account and SIP line, using MagnusBilling's own sign-up. |
+| Webphone | `/webphone/` | Makes and takes calls in the browser over WebRTC, with a dial pad, mute, hold, in-call keypad, incoming calls and recent calls. |
+
+All pages work on phones, tablets and computers. They support keyboard use and screen readers, and respect reduced motion, high contrast and Windows high-contrast mode.
+
+## Install on the server
+
+Run these as root on the MagnusBilling server. The first command downloads this folder, and the second installs it into the Apache web root:
+
+```bash
+cd /root && rm -rf uc-site && mkdir uc-site && curl -fsSL https://github.com/thedevilhackers/torque-guide-telegram-bot/archive/refs/heads/claude/festive-mendel-491a6v.tar.gz | tar -xz -C uc-site --strip-components=1
+```
+
+```bash
+bash /root/uc-site/unitycarrier-site/install.sh --domain www.unitycarrier.com
+```
+
+The installer:
+
+1. Finds the web root Apache uses for the domain (usually `/var/www/html`).
+2. Finds the MagnusBilling panel (`/panel/` or `/mbilling/`) and writes it into `uc-assets/config.js`.
+3. Shows what it will change and asks before going on.
+4. Backs up anything it replaces to `/root/unitycarrier-site-backup-<date>.tar.gz`.
+5. Copies `index.html`, `login/`, `signup/`, `webphone/` and `uc-assets/`. It never touches MagnusBilling, `pay/`, the terms site or Asterisk.
+6. Checks every page, the panel connection and the webphone port.
+
+To update later, run the same two commands again. Your `uc-assets/config.js` is kept. To undo, run the command the installer prints at the end, for example:
+
+```bash
+bash /root/uc-site/unitycarrier-site/install.sh --undo /root/unitycarrier-site-backup-20261211-150417.tar.gz
+```
+
+MagnusBilling's old `index.php` (which redirects to the panel) stays in place. Apache shows `index.html` first, so the new home page replaces the redirect.
+
+## Settings
+
+Edit `/var/www/html/uc-assets/config.js` on the server. You can change the panel path, payment page, terms link, Telegram bot, SIP server shown to customers, and the webphone server. Changes show after a page refresh.
+
+## What MagnusBilling needs
+
+- **Login** uses `index.php/authentication/login`, with the same password hashing and security (CSRF) token as the panel. Two-step login with Google Authenticator still works: the panel asks for the code after it opens.
+- **Sign-up** uses `index.php/signup/add`. In MagnusBilling, **Configuration → Config**, `enable_signup` must be `1`, and at least one plan must have **Signup = Yes**. With one plan, the form uses it without asking; with several, customers choose. Customers always choose their own username (5 to 20 letters, numbers, `_ . -`; it is suggested from their Telegram username). MagnusBilling creates the account (status pending) and a SIP line with the same username and password. MagnusBilling requires an email address on every account, so the form still asks for one, but the site sends no email.
+- **Activation in Telegram.** New customers type their Telegram username on the sign-up form. After MagnusBilling creates the account, the page logs it in and asks the payment gateway's panel add-on (`/pay/panel/`, setting `panelAddonPath`) for a one-time link `t.me/<bot>?start=a_…`. In Telegram the customer presses **Start**, then **✅ Activate my account**. The bot activates the account, connects that chat to it and tells the admins. The link works once, for 7 days, and only from the Telegram username typed on the form. The page shows "Activated in Telegram" by itself. This needs the gateway version with sign-up activation and Telegram turned on in it. Without it, the page asks the customer to message the bot with their username so an admin can activate the account, and offers **Try again**. Set `panelAddonPath: ""` to hide the Telegram field.
+- **Forgot password** sends the customer to the bot (`t.me/<bot>?start=pw`, also `/password` or **👤 My account → 🔑 Panel password**). From the Telegram connected to their account they get a new panel password (🎲) or type their own (✏️). Nothing is emailed.
+- **No email.** To stop MagnusBilling from sending email (and from making sign-up wait up to 5 minutes when the mail server cannot be reached), clear its SMTP server: `mysql -u root -p mbilling -e "UPDATE pkg_smtp SET host = '';"`.
+
+## Webphone
+
+The webphone uses [JsSIP](https://jssip.net) 3.13.9 (MIT licence), bundled in `uc-assets/vendor/jssip.min.js`, so no outside script is loaded. It connects to `wss://<website domain>:8089/ws`. For it to work:
+
+1. Asterisk must serve secure WebSockets on port 8089 with a valid certificate for the domain. Run `magnus-webphone/setup.sh --domain www.unitycarrier.com` once (it is on the `claude/inspiring-euler-lb921s` branch). Also open TCP 8089 in your hosting provider's firewall.
+2. The customer's SIP line must have **WebRTC = yes** (MagnusBilling: SIP Users, or the Telegram bot's `/webrtc` command), and the line needs the `opus`, `alaw` or `ulaw` codec.
+
+Customers sign in with their SIP username and password. The password is never stored. The username and recent calls are remembered in that browser only.
+
+If Asterisk's certificate is for another name, such as `pay.unitycarrier.com`, the installer notices and points the webphone there. You can also set `webphoneWss` and `webphoneDomain` in `config.js`.
