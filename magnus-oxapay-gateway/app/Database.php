@@ -341,6 +341,18 @@ final class Database
             expires_at BIGINT NOT NULL
         )' . $suffix);
 
+        // Saved messages admins pick in the panel (Templates).
+        $this->pdo->exec('CREATE TABLE IF NOT EXISTS ' . $this->table('templates') . ' (
+            id VARCHAR(24) NOT NULL PRIMARY KEY,
+            title VARCHAR(100) NOT NULL,
+            audience VARCHAR(10) NOT NULL,
+            body TEXT NOT NULL,
+            position INTEGER NOT NULL,
+            created_by VARCHAR(100) NULL,
+            created_at BIGINT NOT NULL,
+            updated_at BIGINT NOT NULL
+        )' . $suffix);
+
         // Telegram messages sent in the background (panel broadcasts), a few at a time.
         $this->pdo->exec('CREATE TABLE IF NOT EXISTS ' . $this->table('outbox_batches') . ' (
             id VARCHAR(24) NOT NULL PRIMARY KEY,

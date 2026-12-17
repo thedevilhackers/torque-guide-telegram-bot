@@ -152,6 +152,9 @@ final class App
                 // Customer-panel add-on (public/panel/), shown inside MagnusBilling. See panel-addon.sh.
                 'enabled' => true,
                 'login_url' => '',          // address of the customer panel, for the "Log in" link
+                'site_login_url' => '',     // website login page; empty = /login/ when the website is installed
+                'sip_server' => '',         // SIP server shown to customers; empty = this domain without www.
+                'sip_port' => '5060',
                 'magnus_db_config' => '',   // empty = /etc/asterisk/res_config_mysql.conf
                 'session_name' => '',       // empty = PHP default (PHPSESSID), the same as MagnusBilling
                 'magnus_db_dsn' => '',      // testing only
@@ -317,6 +320,11 @@ final class App
         return new Outbox($this);
     }
 
+    public function templates(): Templates
+    {
+        return new Templates($this);
+    }
+
     /**
      * Public URL of the public/ folder without a trailing slash.
      */
@@ -406,6 +414,21 @@ final class App
         }
 
         return ['sent' => $sent, 'failed' => $failed];
+    }
+
+    /**
+     * The website's login page (panel.site_login_url, else /login/ when the Unity Carrier website is installed in
+     * this domain's web root), or ''. The panel sends people who are not logged in there.
+     */
+    public function siteLoginUrl(): string
+    {
+        $url = trim((string) ($this->config['panel']['site_login_url'] ?? ''));
+        if ($url !== '') {
+            return $url;
+        }
+        $root = rtrim((string) ($_SERVER['DOCUMENT_ROOT'] ?? ''), '/');
+
+        return $root !== '' && is_file($root . '/login/index.html') && is_file($root . '/uc-assets/site.js') ? '/login/' : '';
     }
 
     /** Address of the customer panel (panel.login_url, or the one saved by panel-addon.php set-login-url), or ''. */

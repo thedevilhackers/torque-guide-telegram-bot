@@ -1316,6 +1316,8 @@ test('panel add-on: two-step codes match RFC 6238 and MagnusBilling', function (
 test('panel add-on: only a fully logged-in MagnusBilling session counts', function () {
     check(\Gateway\MagnusSession::fromArray(['logged' => true, 'id_user' => 7, 'username' => 'alice', 'isClient' => true], 'x') !== null, 'logged in');
     same(null, \Gateway\MagnusSession::fromArray(['logged' => false, 'pending_2fa_user_id' => 7], 'x'), 'waiting for the two-step code');
+    same(null, \Gateway\MagnusSession::fromArray(['logged' => true, 'id_user' => 7, 'username' => 'alice', 'isAdmin' => true, 'checkGoogleAuthenticator' => true], 'x'), 'password right, two-step code not typed yet');
+    check(\Gateway\MagnusSession::fromArray(['logged' => true, 'id_user' => 7, 'username' => 'alice', 'checkGoogleAuthenticator' => false], 'x') !== null, 'two-step code typed');
     same(null, \Gateway\MagnusSession::fromArray(['logged' => '1', 'id_user' => 7, 'username' => 'alice'], 'x'), 'logged must be exactly true');
     same(null, \Gateway\MagnusSession::fromArray(['logged' => true, 'username' => 'alice'], 'x'), 'no user id');
     same(null, \Gateway\MagnusSession::fromArray([], 'x'), 'empty session');
@@ -3081,6 +3083,99 @@ test('panel calls: recordings only for the account they belong to', function () 
     $root = panelFor($app, $pdo, 1, 'root', true);
     same('100234', $root->recording($calls[0]['id'] + 1)['username'], 'admins hear any call');
     removeTree($dir);
+});
+
+test('panel saved messages: ready-made texts, placeholders filled in, add, change and delete', function () {
+    [$app, , $pdo] = adminApp();
+    $app->db()->kvSet('panel:login_url', 'https://www.example.test/panel/');
+    $bot = ltrim((string) $app->config['telegram']['bot_username'], '@');
+    $root = panelFor($app, $pdo, 1, 'root', true)->admin();
+    $list = $root->templates()['templates'];
+    check(count($list) >= 8, 'common messages are there from the start');
+    $low = $list[0];
+    same('low', $low['audience']);
+    check(strpos($low['raw'], '{pay}') !== false, 'saved with the placeholder');
+    check(strpos($low['text'], 'https://pay.example.test/') !== false && strpos($low['text'], '{pay}') === false, 'filled in when listed: ' . $low['text']);
+    $howTo = array_values(array_filter($list, static function ($t) { return strpos($t['raw'], '{bot}') !== false && $t['audience'] === 'user'; }))[0];
+    check($bot !== '' && strpos($howTo['text'], 'https://t.me/' . $bot) !== false, 'bot link: ' . $howTo['text']);
+    $welcome = array_values(array_filter($list, static function ($t) { return strpos($t['raw'], '{panel}') !== false; }))[0];
+    check(strpos($welcome['text'], 'https://www.example.test/panel/') !== false, 'panel link');
+
+    $new = $root->saveTemplate('', '  🎉  New route ', 'Cheaper calls to the UK from today: {pay}', 'all');
+    same('🎉 New route', $new['title']);
+    same('root', $new['by']);
+    same($new['id'], end($root->templates()['templates'])['id'], 'added at the end');
+    $changed = $root->saveTemplate($new['id'], 'New UK route', 'Cheaper calls to the UK.', '');
+    same(['New UK route', '', 'Cheaper calls to the UK.'], [$changed['title'], $changed['audience'], $changed['text']]);
+    $root->deleteTemplate($new['id']);
+    check(!in_array($new['id'], array_column($root->templates()['templates'], 'id'), true), 'deleted');
+    $root->deleteTemplate($low['id']);
+    check(!in_array($low['id'], array_column($root->templates()['templates'], 'id'), true), 'a common one stays deleted (not added again)');
+
+    foreach ([['', 'text', 'all', 'invalid_title'], [str_repeat('x', 61), 'text', 'all', 'invalid_title'], ['Ok', '', 'all', 'invalid_message'],
+              ['Ok', 'text', 'everyone', 'bad_request']] as [$title, $text, $audience, $code]) {
+        try {
+            $root->saveTemplate('', $title, $text, $audience);
+            check(false, 'refused: ' . $code);
+        } catch (\Gateway\UserError $e) {
+            same($code, $e->errorCode);
+        }
+    }
+    try {
+        $root->saveTemplate('abc', 'Ok', 'text', '');
+        check(false, 'unknown id');
+    } catch (\Gateway\UserError $e) {
+        same('not_found', $e->errorCode);
+    }
+    try {
+        panelFor($app, $pdo, 7, 'alice')->admin();
+        check(false, 'customers cannot reach saved messages');
+    } catch (\Gateway\UserError $e) {
+        same('forbidden', $e->errorCode);
+    }
+    check(isset($root->audiences()['templates']), 'the Send tab gets them with the audiences');
+});
+
+test('panel SIP lines: customers see their own lines, passwords one at a time', function () {
+    [$app, $fake, $pdo] = adminApp();
+    $fake->sips[21]['secret'] = 'Secret-21';
+    $fake->sips[21]['lineStatus'] = 'OK (12 ms)';
+    $fake->sips[22]['lineStatus'] = 'unregistered';
+    $fake->sips[23]['secret'] = 'Secret-23';
+    $alice = panelFor($app, $pdo, 7, 'alice');
+    $lines = $alice->sipLines();
+    same(['alice', 'alice2'], array_column($lines, 'name'));
+    same(['online', 'offline'], array_column($lines, 'status'));
+    check(!isset($lines[0]['secret']), 'no passwords in the list');
+    same('Secret-21', $alice->sipSecret(21));
+    try {
+        $alice->sipSecret(23);
+        check(false, "another customer's line");
+    } catch (\Gateway\UserError $e) {
+        same('not_found', $e->errorCode);
+    }
+    $_SERVER['HTTP_HOST'] = 'www.example.test:443';
+    same(['server' => 'example.test', 'port' => '5060'], $alice->sipServer());
+    $app->config['panel']['sip_server'] = 'sip.example.test';
+    $app->config['panel']['sip_port'] = '5080';
+    same(['server' => 'sip.example.test', 'port' => '5080'], $alice->sipServer());
+    unset($_SERVER['HTTP_HOST']);
+});
+
+test('panel: website login page found next to the panel', function () {
+    [$app] = makeApp();
+    $root = sys_get_temp_dir() . '/uc-docroot-' . bin2hex(random_bytes(4));
+    mkdir($root . '/login', 0777, true);
+    mkdir($root . '/uc-assets');
+    $_SERVER['DOCUMENT_ROOT'] = $root;
+    same('', $app->siteLoginUrl(), 'no website');
+    file_put_contents($root . '/login/index.html', '<!doctype html>');
+    file_put_contents($root . '/uc-assets/site.js', '');
+    same('/login/', $app->siteLoginUrl());
+    $app->config['panel']['site_login_url'] = 'https://www.example.test/login/';
+    same('https://www.example.test/login/', $app->siteLoginUrl(), 'setting wins');
+    unset($_SERVER['DOCUMENT_ROOT']);
+    removeTree($root);
 });
 
 // ------------------------------------------------------------------ run

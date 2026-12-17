@@ -9,7 +9,7 @@ namespace Gateway;
  *
  * The add-on page is served from the same domain as the panel, so the browser sends the panel's PHP session
  * cookie. The session is opened read-only (it is never changed or locked), and only a fully logged-in session
- * counts: MagnusBilling sets logged = true after the password and, if enabled, the two-step code.
+ * counts: logged = true, and no two-step code still to be typed (checkGoogleAuthenticator).
  */
 final class MagnusSession
 {
@@ -43,6 +43,11 @@ final class MagnusSession
     public static function fromArray(array $session, string $sessionId): ?array
     {
         if (($session['logged'] ?? false) !== true) {
+            return null;
+        }
+        // Some MagnusBilling versions set logged = true right after the password and keep checkGoogleAuthenticator
+        // = true until the two-step code is typed. That session is not fully logged in yet.
+        if (!empty($session['checkGoogleAuthenticator']) || !empty($session['pending_2fa_user_id'])) {
             return null;
         }
         $id = (int) ($session['id_user'] ?? 0);

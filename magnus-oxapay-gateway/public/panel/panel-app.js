@@ -1,4 +1,4 @@
-/* Panel add-on: Home, Calls and Support for customers; Dashboard, Customers, Inbox, Send message and Calls for admins. */
+/* Panel add-on: Home, Calls, SIP lines and Support for customers; Dashboard, Customers, Inbox, Send message and Calls for admins. */
 (function () {
     'use strict';
 
@@ -301,6 +301,91 @@
         more.addEventListener('click', function () { loadCalls(true); });
         updateCsv();
         loadCalls(false);
+    }
+
+    // -------------------------------------------------------------- top bar
+
+    var logoutButton = $('logout');
+    if (logoutButton) {
+        logoutButton.addEventListener('click', function () {
+            busy(logoutButton, true, 'Logging out…');
+            fetch(cfg.magnus + 'index.php/authentication/logoff', { credentials: 'same-origin', cache: 'no-store' })
+                .catch(function () { /* the session ends anyway when it expires */ })
+                .then(function () { window.top.location.href = cfg.login; });
+        });
+    }
+    var magnusLink = $('open-magnus');
+    if (magnusLink) {
+        // Admins who open MagnusBilling's own panel keep getting it at its address (see panel-addon.sh --direct).
+        magnusLink.addEventListener('click', function () {
+            document.cookie = 'uc_classic=1; path=/; max-age=31536000; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');
+        });
+    }
+
+    function copyText(text, button) {
+        var done = function () {
+            var old = button.textContent;
+            button.textContent = 'Copied ✓';
+            setTimeout(function () { button.textContent = old; }, 1500);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done, function () { window.prompt('Copy this:', text); });
+        } else {
+            window.prompt('Copy this:', text);
+        }
+    }
+
+    // ------------------------------------------------------------ SIP lines
+
+    if (cfg.tab === 'sip') {
+        document.addEventListener('click', function (ev) {
+            var copy = ev.target.closest('[data-copy]');
+            if (copy) {
+                copyText(copy.getAttribute('data-copy'), copy);
+                return;
+            }
+            var reveal = ev.target.closest('[data-reveal]');
+            if (!reveal) return;
+            var id = reveal.getAttribute('data-reveal');
+            busy(reveal, true, '…');
+            post('sip_secret', { id: Number(id) }).then(function (r) {
+                var span = document.querySelector('.secret[data-sip="' + id + '"]');
+                span.textContent = r.secret || '(none)';
+                busy(reveal, false);
+                reveal.removeAttribute('data-reveal');
+                reveal.setAttribute('data-copy', r.secret || '');
+                reveal.textContent = 'Copy';
+            }).catch(function (err) {
+                busy(reveal, false);
+                say($('sip-msg'), err.message, 'err');
+            });
+        });
+    }
+
+    // ---------------------------------------------------------- saved messages
+
+    var AUDIENCE_NAMES = { user: 'One customer', all: 'All customers', low: 'Low balance', bot: 'Bot users' };
+
+    /** Puts a saved message in the box: replaces an empty box or the last one picked, else adds it below. */
+    function useTemplate(textarea, template, memo) {
+        var current = textarea.value;
+        if (current.trim() === '' || current === memo.last) textarea.value = template.text;
+        else textarea.value = current.replace(/\s+$/, '') + '\n\n' + template.text;
+        memo.last = textarea.value;
+        textarea.dispatchEvent(new Event('input'));
+        textarea.focus();
+        try { textarea.setSelectionRange(textarea.value.length, textarea.value.length); } catch (e) { /* older browsers */ }
+    }
+
+    function templateChips(node, templates, onPick) {
+        clear(node);
+        if (!templates.length) {
+            node.appendChild(el('span', { class: 'muted small', text: 'No saved messages yet.' }));
+            return;
+        }
+        templates.forEach(function (t) {
+            node.appendChild(el('button', { type: 'button', class: 'tpl-chip', title: t.text, text: t.title, onclick: function () { onPick(t); } }));
+        });
     }
 
     // ---------------------------------------------------------------- support
@@ -682,6 +767,7 @@
             });
         };
 
+        var savedReplies = null;
         var openThread = function (thread) {
             inbox.current = thread;
             Array.prototype.forEach.call(threadList.querySelectorAll('.thread-item'), function (b) { b.classList.remove('on'); });
@@ -689,12 +775,27 @@
             var head = el('div', { class: 'conv-head' }, [el('p', { class: 'muted small', text: 'Loading…' })]);
             var older = el('button', { type: 'button', class: 'link small', hidden: true, text: 'Show older messages' });
             var box = el('div', { class: 'thread' });
-            var text = el('textarea', { rows: '3', maxlength: '3000', placeholder: 'Type your reply… (Ctrl+Enter sends)', required: true, 'aria-label': 'Reply' });
+            var text = el('textarea', { rows: '3', maxlength: '3000', placeholder: 'Type your reply, or pick a saved message… (Ctrl+Enter sends)', required: true, 'aria-label': 'Reply' });
             var form = el('form', { class: 'composer' }, [text, el('button', { type: 'submit', class: 'btn', text: 'Send' })]);
             var msg = el('p', { class: 'msg', role: 'status', hidden: true });
+            var chips = el('div', { class: 'tpl-chips scroll', 'aria-label': 'Saved messages' });
+            var memo = { last: '' };
+            var showChips = function (list) {
+                var replies = list.filter(function (t) { return t.audience === '' || t.audience === 'user'; });
+                templateChips(chips, replies.length ? replies : list, function (t) { useTemplate(text, t, memo); });
+                chips.appendChild(link('?tab=send#saved', 'Edit…', 'tpl-edit small'));
+            };
+            if (savedReplies) showChips(savedReplies);
+            else {
+                post('templates').then(function (data) {
+                    savedReplies = data.templates;
+                    showChips(savedReplies);
+                }).catch(function () { chips.hidden = true; });
+            }
             conv.appendChild(head);
             conv.appendChild(older);
             conv.appendChild(box);
+            conv.appendChild(chips);
             conv.appendChild(form);
             conv.appendChild(msg);
             var first = true;
@@ -831,9 +932,93 @@
             refreshForm();
         };
 
+        var memo = { last: '' };
+        var pickTemplate = function (t) {
+            useTemplate(text, t, memo);
+            if (t.audience) {
+                var radio = form.querySelector('input[name=audience][value="' + t.audience + '"]');
+                if (radio) radio.checked = true;
+                refreshForm();
+                if (t.audience === 'user' && !$('send-user').value.trim()) $('send-user').focus();
+            }
+            say($('send-msg'), '\u201c' + t.title + '\u201d is in the message box' + (t.audience ? ' and \u201c' + AUDIENCE_NAMES[t.audience] + '\u201d is selected' : '') + '. Check it, then press Send.', 'ok');
+        };
+
+        var tplForm = $('tpl-form');
+        var editing = '';
+        var openEditor = function (t, fromSend) {
+            editing = t ? t.id : '';
+            tplForm.hidden = false;
+            $('tpl-title').value = t ? t.title : '';
+            $('tpl-audience').value = t ? t.audience : (fromSend ? audience() : '');
+            $('tpl-text').value = t ? t.raw : (fromSend ? text.value : '');
+            $('tpl-save').textContent = t ? 'Save changes' : 'Save';
+            $('tpl-msg').hidden = true;
+            $('saved').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            $('tpl-title').focus();
+        };
+        var closeEditor = function () {
+            tplForm.hidden = true;
+            editing = '';
+        };
+
+        var showTemplates = function (list) {
+            templateChips($('tpl-chips'), list, pickTemplate);
+            var ul = clear($('tpl-list'));
+            if (!list.length) ul.appendChild(el('li', { class: 'muted small', text: 'None yet. Press + New, or write a message and save it.' }));
+            list.forEach(function (t) {
+                var edit = el('button', { type: 'button', class: 'mini', text: 'Edit', onclick: function () { openEditor(t, false); } });
+                var del = el('button', { type: 'button', class: 'mini danger', text: 'Delete' });
+                var li = el('li', {}, [
+                    el('div', { class: 'row' }, [
+                        el('button', { type: 'button', class: 'link', text: t.title, title: 'Use it', onclick: function () { pickTemplate(t); text.scrollIntoView({ behavior: 'smooth', block: 'center' }); } }),
+                        el('span', { class: 'tpl-actions' }, [edit, ' ', del])
+                    ]),
+                    el('p', { class: 'small muted pre clamp', text: t.text }),
+                    t.audience ? el('small', { class: 'tag', text: AUDIENCE_NAMES[t.audience] }) : null
+                ]);
+                del.addEventListener('click', function () {
+                    if (!confirmText('Delete the saved message \u201c' + t.title + '\u201d?')) return;
+                    busy(del, true, 'Deleting…');
+                    post('template_delete', { id: t.id }).then(function () {
+                        if (editing === t.id) closeEditor();
+                        loadAudiences();
+                    }).catch(function (err) {
+                        busy(del, false);
+                        window.alert(err.message);
+                    });
+                });
+                ul.appendChild(li);
+            });
+        };
+
+        $('tpl-new').addEventListener('click', function () { openEditor(null, false); });
+        $('tpl-cancel').addEventListener('click', closeEditor);
+        $('tpl-from-send').addEventListener('click', function () {
+            if (!text.value.trim()) {
+                say($('send-msg'), 'Write the message first, then save it.', 'err');
+                text.focus();
+                return;
+            }
+            openEditor(null, true);
+        });
+        tplForm.addEventListener('submit', function (ev) {
+            ev.preventDefault();
+            var button = $('tpl-save');
+            busy(button, true, 'Saving…');
+            post('template_save', { id: editing, title: $('tpl-title').value, audience: $('tpl-audience').value, text: $('tpl-text').value }).then(function (t) {
+                closeEditor();
+                say($('send-msg'), 'Saved \u201c' + t.title + '\u201d. It is now one click away here and in the Inbox.', 'ok');
+                return loadAudiences();
+            }).catch(function (err) {
+                say($('tpl-msg'), err.message, 'err');
+            }).then(function () { busy(button, false); });
+        });
+
         var loadAudiences = function () {
             return post('audiences').then(function (data) {
                 counts = data;
+                showTemplates(data.templates || []);
                 describe();
             }).catch(function (err) {
                 say($('send-msg'), err.message, 'err');

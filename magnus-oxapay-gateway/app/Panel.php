@@ -100,6 +100,63 @@ final class Panel
     /**
      * @return array<string,mixed> everything the page shows
      */
+    /**
+     * The customer's SIP lines, without passwords (sipSecret() shows one when asked).
+     *
+     * @return list<array{id:int, name:string, callerid:string, codecs:string, webrtc:bool, status:string}>
+     */
+    public function sipLines(): array
+    {
+        $user = $this->account();
+        $lines = [];
+        foreach ($this->app->magnus()->sipAccountsForUser((int) $user['id']) as $row) {
+            $status = strtolower(trim((string) ($row['lineStatus'] ?? '')));
+            $lines[] = [
+                'id' => (int) ($row['id'] ?? 0),
+                'name' => (string) ($row['name'] ?? ''),
+                'callerid' => (string) ($row['callerid'] ?? ''),
+                'codecs' => (string) ($row['allow'] ?? ''),
+                'webrtc' => strtolower((string) ($row['webrtc'] ?? 'no')) === 'yes',
+                'status' => $status === '' ? '' : (strpos($status, 'unreg') !== false || strpos($status, 'unavail') !== false ? 'offline' : 'online'),
+            ];
+        }
+
+        return $lines;
+    }
+
+    /** The password of one of the customer's own SIP lines. */
+    public function sipSecret(int $id): string
+    {
+        if (!$this->app->db()->rateLimit('panel_sip:' . strtolower($this->session['username']), 30, 600)) {
+            throw new UserError('rate_limited', 'Too many requests. Please wait a few minutes.', 429);
+        }
+        $user = $this->account();
+        foreach ($this->app->magnus()->sipAccountsForUser((int) $user['id']) as $row) {
+            if ((int) ($row['id'] ?? 0) === $id && $id > 0) {
+                return (string) ($row['secret'] ?? '');
+            }
+        }
+
+        throw new UserError('not_found', 'That SIP line is not on your account.', 404);
+    }
+
+    /**
+     * Where customers put the SIP server: panel.sip_server, else this site's domain without "www.".
+     *
+     * @return array{server:string, port:string}
+     */
+    public function sipServer(): array
+    {
+        $server = trim((string) ($this->app->config['panel']['sip_server'] ?? ''));
+        if ($server === '') {
+            $host = strtolower((string) strtok((string) ($_SERVER['HTTP_HOST'] ?? ''), ':'));
+            $server = preg_replace('/^www\./', '', $host) ?? '';
+        }
+        $port = trim((string) ($this->app->config['panel']['sip_port'] ?? ''));
+
+        return ['server' => $server, 'port' => $port !== '' ? $port : '5060'];
+    }
+
     public function overview(): array
     {
         $user = $this->account();

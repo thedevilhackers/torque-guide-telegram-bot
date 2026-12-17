@@ -148,6 +148,9 @@ return [
     'panel' => [
         'enabled' => true,
         'login_url' => '',          // panel address for the "log in" link (panel-addon.sh saves it for you)
+        'site_login_url' => '',     // website login page; empty = /login/ when the Unity Carrier website is installed
+        'sip_server' => '',         // SIP server shown on the SIP lines tab; empty = this domain without www.
+        'sip_port' => '5060',
         'magnus_db_config' => '',   // empty = /etc/asterisk/res_config_mysql.conf
         'session_name' => '',       // empty = PHPSESSID, the same cookie MagnusBilling uses
     ],

@@ -11,7 +11,7 @@ namespace Gateway;
  *   👥 Customers   search and filter, activate pending accounts, block/unblock, add or remove credit
  *   💬 Inbox       support conversations from the panel and Telegram, answered from here
  *   📣 Send        a message to one customer, all customers (panel announcement and/or Telegram),
- *                  customers with low balance, or everyone who used the bot
+ *                  customers with low balance, or everyone who used the bot; saved messages to pick in one click
  *   📞 Calls       every customer's calls with filters, failure reasons and totals
  *
  * Changes respect the admin's MagnusBilling group: blocking needs "update" on Users, credit needs "create" on Refills.
@@ -374,6 +374,7 @@ final class AdminPanel
             'telegram' => $this->app->telegramEnabled(),
             'notices' => $this->app->support()->notices(),
             'recent' => $this->app->outbox()->recent(5),
+            'templates' => $this->app->templates()->all(),
         ];
     }
 
@@ -489,6 +490,46 @@ final class AdminPanel
         $outbox->run(25, 8.0, $batch);
 
         return $outbox->progress($batch);
+    }
+
+    // --------------------------------------------------------- saved messages
+
+    /**
+     * @return array<string,mixed> templates: the saved messages; placeholders: what each placeholder becomes
+     */
+    public function templates(): array
+    {
+        $templates = $this->app->templates();
+
+        return ['templates' => $templates->all(), 'placeholders' => $templates->values()];
+    }
+
+    /**
+     * Adds ($id '') or changes a saved message.
+     *
+     * @return array<string,mixed> the saved message
+     */
+    public function saveTemplate(string $id, string $title, string $text, string $audience): array
+    {
+        if (!$this->app->db()->rateLimit('panel_template:' . strtolower($this->admin), 60, 600)) {
+            throw new UserError('rate_limited', 'Too many changes. Please wait a few minutes.', 429);
+        }
+        if ($id !== '' && !preg_match('/^[0-9a-f]{1,24}$/', $id)) {
+            throw new UserError('bad_request', 'Unknown saved message.');
+        }
+        $saved = $this->app->templates()->save($id, $title, $text, $audience, $this->admin);
+        $this->app->log('info', $id === '' ? 'Panel admin added a saved message' : 'Panel admin changed a saved message',
+            ['title' => $saved['title'], 'admin' => $this->admin]);
+
+        return $saved;
+    }
+
+    public function deleteTemplate(string $id): void
+    {
+        if (!preg_match('/^[0-9a-f]{1,24}$/', $id) || !$this->app->templates()->delete($id)) {
+            throw new UserError('not_found', 'That saved message is already gone.', 404);
+        }
+        $this->app->log('info', 'Panel admin deleted a saved message', ['id' => $id, 'admin' => $this->admin]);
     }
 
     public function removeNotice(string $id): void

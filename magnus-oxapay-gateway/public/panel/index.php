@@ -25,6 +25,7 @@ declare(strict_types=1);
 
 use Gateway\MagnusSession;
 use Gateway\Panel;
+use Gateway\Settings;
 use Gateway\UserError;
 use Gateway\Web;
 
@@ -184,6 +185,9 @@ if ($isPost) {
                 $panel->closeNotices($str('id'));
                 $result = [];
                 break;
+            case 'sip_secret':
+                $result = ['secret' => $panel->sipSecret($int('id'))];
+                break;
 
             // -------------------------------------------------------- admin
             case 'dashboard':
@@ -220,6 +224,16 @@ if ($isPost) {
                 $panel->admin()->removeNotice($str('id'));
                 $result = [];
                 break;
+            case 'templates':
+                $result = $panel->admin()->templates();
+                break;
+            case 'template_save':
+                $result = $panel->admin()->saveTemplate($str('id'), $str('title'), $str('text'), $str('audience'));
+                break;
+            case 'template_delete':
+                $panel->admin()->deleteTemplate($str('id'));
+                $result = [];
+                break;
             case 'admin_calls':
                 $result = $panel->admin()->calls($str('kind') === 'failed', $str('user'), $int('before'), $str('q'));
                 break;
@@ -236,6 +250,16 @@ if ($isPost) {
 }
 
 // ------------------------------------------------------------------ page
+
+// Not logged in: open the website's login page, which comes back here. Not inside a MagnusBilling window
+// (Sec-Fetch-Dest: iframe), where the page shows a "log in" link for the whole window instead.
+$siteLogin = $app->siteLoginUrl();
+if ($session === null && $siteLogin !== '' && strtolower((string) Web::header('Sec-Fetch-Dest')) !== 'iframe') {
+    $back = (string) ($_SERVER['REQUEST_URI'] ?? '');
+    header('Cache-Control: no-store');
+    header('Location: ' . $siteLogin . (strpos($siteLogin, '?') === false ? '?' : '&') . 'next=' . rawurlencode($back), true, 302);
+    exit;
+}
 
 Web::securityHeaders();
 header('Content-Type: text/html; charset=utf-8');
@@ -262,7 +286,7 @@ if ($session !== null) {
 }
 $isAdmin = $panel !== null && $panel->isAdmin();
 
-$customerTabs = ['home' => '🏠 Home', 'calls' => '📞 Calls', 'support' => '💬 Support', 'topup' => '💳 Top up', 'security' => '🔐 Telegram & security'];
+$customerTabs = ['home' => '🏠 Home', 'calls' => '📞 Calls', 'sip' => '☎️ SIP lines', 'support' => '💬 Support', 'topup' => '💳 Top up', 'security' => '🔐 Telegram & security'];
 $adminTabs = ['dash' => '📊 Dashboard', 'users' => '👥 Customers', 'inbox' => '💬 Inbox', 'send' => '📣 Send message', 'calls' => '📞 Calls', 'security' => '🔐 Security'];
 $tab = (string) ($_GET['tab'] ?? 'home');
 if ($isAdmin) {
@@ -305,22 +329,57 @@ if ($isAdmin && $view !== null) {
     } catch (\Throwable $ex) {
     }
 }
+$theme = Settings::normalizeTheme((string) ($site['theme'] ?? 'voip'));
+$themeColor = ['voip' => '#050a14', 'emerald' => '#03100b', 'violet' => '#0b0614', 'luxury' => '#07070a', 'light' => '#f5f7fb'][$theme];
+$brand = trim((string) ($app->config['telegram']['name'] ?? '')) !== '' ? (string) $app->config['telegram']['name'] : (string) $site['name'];
+$magnusPath = (string) (parse_url($loginUrl !== '' ? $loginUrl : '/panel/', PHP_URL_PATH) ?: '/panel/');
+$magnusPath = rtrim($magnusPath, '/') . '/';
+if (substr($magnusPath, -10) === 'index.php/') {
+    $magnusPath = substr($magnusPath, 0, -10);
+}
+$client['magnus'] = $magnusPath;
+$client['login'] = $siteLogin !== '' ? $siteLogin : $magnusPath;
 ?><!doctype html>
-<html lang="en">
+<html lang="en" data-theme="<?= $e($theme) ?>">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="robots" content="noindex">
-    <title><?= $e($title) ?> · <?= $e($site['name']) ?></title>
-    <link rel="stylesheet" href="panel.css?v=4">
+    <meta name="theme-color" content="<?= $e($themeColor) ?>">
+    <title><?= $e($title) ?> · <?= $e($brand) ?></title>
+    <script>if (window.top !== window.self) document.documentElement.className += ' framed';</script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=<?= Settings::THEME_FONTS[$theme] ?>&display=swap">
+    <link rel="stylesheet" href="panel.css?v=5">
 </head>
 <body>
+<div class="backdrop" aria-hidden="true"></div>
+<?php if ($view !== null): ?>
+    <header class="topbar">
+        <div class="topbar-inner">
+            <a class="brand" href="?tab=<?= $isAdmin ? 'dash' : 'home' ?>">
+                <span class="brand-logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z" fill="currentColor"/></svg></span>
+                <span class="brand-name"><?= $e($brand) ?></span>
+            </a>
+            <?php if (!$isAdmin): ?>
+                <a class="top-balance" href="?tab=topup" title="Balance · top up"><span class="muted small">Balance</span> <b><?= $e((string) $pay['currency_symbol'] . $view['credit']) ?></b></a>
+            <?php else: ?>
+                <a class="top-link" href="<?= $e($magnusPath) ?>" id="open-magnus" title="MagnusBilling's own panel: trunks, plans, rates and everything else">⚙️ <span class="long">MagnusBilling</span></a>
+            <?php endif; ?>
+            <span class="top-user" title="Logged in"><?= $e($view['username']) ?></span>
+            <button type="button" class="mini" id="logout">Log out</button>
+        </div>
+    </header>
+<?php endif; ?>
 <main class="wrap<?= $isAdmin && !in_array($tab, ['topup', 'security'], true) ? ' wide' : '' ?>">
     <?php if ($session === null): ?>
         <section class="card center">
             <h1>Please log in</h1>
-            <p class="muted">Log in to the customer panel to see your calls, chat with support, top up and connect Telegram.</p>
-            <?php if ($loginUrl !== ''): ?>
+            <p class="muted">Log in to see your calls, SIP lines and balance, chat with support, top up and connect Telegram.</p>
+            <?php if ($siteLogin !== ''): ?>
+                <p><a class="btn" href="<?= $e($siteLogin) ?>" target="_top">Log in</a></p>
+            <?php elseif ($loginUrl !== ''): ?>
                 <p><a class="btn" href="<?= $e($loginUrl) ?>" target="_top">Open the customer panel</a></p>
             <?php else: ?>
                 <p class="muted small">If you are logged in, reload the panel. This page must be opened from the same address as the panel.</p>
@@ -373,6 +432,7 @@ if ($isAdmin && $view !== null) {
             <section class="tiles">
                 <a class="tile" href="?tab=topup"><span class="ico">💳</span><b>Top up</b><small>Add credit with crypto</small></a>
                 <a class="tile" href="?tab=calls"><span class="ico">📞</span><b>My calls</b><small>History, minutes and spending</small></a>
+                <a class="tile" href="?tab=sip"><span class="ico">☎️</span><b>SIP lines</b><small>Login details for your phone or PBX</small></a>
                 <a class="tile" href="?tab=support"><span class="ico">💬</span><b>Support<?= $badge((int) $view['support_unread']) ?></b><small><?= (int) $view['support_unread'] > 0 ? 'New reply from our team' : 'Chat with our team' ?></small></a>
                 <a class="tile" href="?tab=security"><span class="ico">🔐</span><b>Telegram &amp; security</b><small><?= $view['telegram']['linked'] > 0 ? 'Telegram connected' : 'Connect Telegram' ?> · two-step <?= $view['two_step'] ? 'on' : 'off' ?></small></a>
             </section>
@@ -389,6 +449,55 @@ if ($isAdmin && $view !== null) {
                     <a class="btn" href="?tab=security">Connect Telegram</a>
                 </section>
             <?php endif; ?>
+
+        <?php elseif ($tab === 'sip' && !$isAdmin): ?>
+            <?php
+            $sipError = null;
+            $lines = [];
+            try {
+                $lines = $panel->sipLines();
+            } catch (\Throwable $ex) {
+                $sipError = $ex instanceof UserError ? $ex->getMessage() : 'Your SIP lines could not be loaded right now. Please try again in a minute.';
+                if (!$ex instanceof UserError) {
+                    $app->log('error', 'Panel SIP lines failed', ['error' => $ex->getMessage()]);
+                }
+            }
+            $sipServer = $panel->sipServer();
+            ?>
+            <section class="card">
+                <h2>☎️ Your SIP lines</h2>
+                <p class="muted small">Put these details in your phone, softphone (Zoiper, MicroSIP, Linphone…) or PBX. Dial numbers in international format, for example <code>14155550123</code>.</p>
+                <?php if ($sipError !== null): ?>
+                    <p class="msg err"><?= $e($sipError) ?></p>
+                <?php elseif ($lines === []): ?>
+                    <p class="msg">Your account has no SIP line yet. Message <a href="?tab=support">support</a> and we will set one up.</p>
+                <?php else: ?>
+                    <div class="sip-list">
+                        <?php foreach ($lines as $line): ?>
+                            <article class="sip">
+                                <div class="sip-head">
+                                    <b><?= $e($line['name']) ?></b>
+                                    <?php if ($line['status'] !== ''): ?>
+                                        <span class="badge <?= $line['status'] === 'online' ? 'ok' : '' ?>"><i class="dot <?= $line['status'] === 'online' ? 'on' : '' ?>"></i><?= $line['status'] === 'online' ? 'Connected' : 'Not connected' ?></span>
+                                    <?php endif; ?>
+                                </div>
+                                <dl class="kv">
+                                    <div><dt>Username</dt><dd><span><?= $e($line['name']) ?></span><button type="button" class="mini" data-copy="<?= $e($line['name']) ?>">Copy</button></dd></div>
+                                    <div><dt>Password</dt><dd><span class="secret" data-sip="<?= (int) $line['id'] ?>">••••••••</span><button type="button" class="mini" data-reveal="<?= (int) $line['id'] ?>">Show</button></dd></div>
+                                    <div><dt>Server</dt><dd><span><?= $e($sipServer['server']) ?></span><button type="button" class="mini" data-copy="<?= $e($sipServer['server']) ?>">Copy</button></dd></div>
+                                    <div><dt>Port</dt><dd><span><?= $e($sipServer['port']) ?> UDP</span></dd></div>
+                                    <?php if ($line['callerid'] !== ''): ?><div><dt>Caller ID</dt><dd><span><?= $e($line['callerid']) ?></span></dd></div><?php endif; ?>
+                                    <?php if ($line['codecs'] !== ''): ?><div><dt>Codecs</dt><dd><span><?= $e($line['codecs']) ?></span></dd></div><?php endif; ?>
+                                </dl>
+                                <?php if ($line['webrtc'] && $siteLogin !== ''): ?>
+                                    <p class="small" style="margin:10px 0 0">🌐 Browser calling is on for this line: <a href="/webphone/" target="_top">open the webphone</a>.</p>
+                                <?php endif; ?>
+                            </article>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
+                <p class="msg" id="sip-msg" role="status" hidden></p>
+            </section>
 
         <?php elseif ($tab === 'calls' && !$isAdmin): ?>
             <section class="card">
@@ -482,9 +591,13 @@ if ($isAdmin && $view !== null) {
                                 <select id="send-days"><option value="1">1 day</option><option value="3">3 days</option><option value="7" selected>7 days</option><option value="14">14 days</option><option value="30">30 days</option></select>
                             </label>
                         </fieldset>
+                        <div class="saved-pick">
+                            <p class="small"><b>⚡ Saved messages</b> <span class="muted">· click one to use it</span></p>
+                            <div class="tpl-chips" id="tpl-chips"><span class="muted small">Loading…</span></div>
+                        </div>
                         <label class="field"><span>Message</span>
-                            <textarea id="send-text" rows="6" maxlength="3000" required placeholder="Write your message…"></textarea>
-                            <small class="muted"><span id="send-count">0</span> / 3000</small>
+                            <textarea id="send-text" rows="6" maxlength="3000" required placeholder="Write your message, or click a saved message above…"></textarea>
+                            <small class="muted"><span id="send-count">0</span> / 3000 · <button type="button" class="link small" id="tpl-from-send">💾 Save this text as a saved message</button></small>
                         </label>
                         <button class="btn wide" type="submit" id="send-btn">Send</button>
                         <div class="progress" id="send-progress" hidden><div class="bar"><i id="send-bar"></i></div><p class="small" id="send-progress-text"></p></div>
@@ -492,6 +605,27 @@ if ($isAdmin && $view !== null) {
                     </form>
                 </section>
                 <aside>
+                    <section class="card" id="saved">
+                        <div class="row"><h2>⚡ Saved messages</h2><button type="button" class="mini" id="tpl-new">+ New</button></div>
+                        <form id="tpl-form" class="tpl-form" hidden>
+                            <label class="field"><span>Name</span><input id="tpl-title" maxlength="60" required placeholder="e.g. 🛠 Maintenance"></label>
+                            <label class="field"><span>Picks this audience</span>
+                                <select id="tpl-audience">
+                                    <option value="">Keep what is selected</option>
+                                    <option value="user">One customer (and Inbox replies)</option>
+                                    <option value="all">All customers</option>
+                                    <option value="low">Customers with low balance</option>
+                                    <option value="bot">Everyone who used the bot</option>
+                                </select>
+                            </label>
+                            <label class="field"><span>Text</span><textarea id="tpl-text" rows="5" maxlength="3000" required></textarea>
+                                <small class="muted">Filled in when you use it: <code>{pay}</code> top-up page, <code>{panel}</code> customer panel, <code>{bot}</code> Telegram bot.</small>
+                            </label>
+                            <div class="actions"><button class="btn" type="submit" id="tpl-save">Save</button><button class="btn light" type="button" id="tpl-cancel">Cancel</button></div>
+                            <p class="msg" id="tpl-msg" role="status" hidden></p>
+                        </form>
+                        <ul class="plain tpl-list" id="tpl-list"><li class="muted small">Loading…</li></ul>
+                    </section>
                     <section class="card">
                         <h2>Announcements running</h2>
                         <ul class="plain" id="notice-list"><li class="muted small">Loading…</li></ul>
@@ -668,11 +802,16 @@ if ($isAdmin && $view !== null) {
                 <p class="msg" id="ts-msg" role="status" hidden></p>
             </section>
         <?php endif; ?>
+        <footer class="foot">
+            <span>© <?= date('Y') ?> <?= $e($brand) ?></span>
+            <?php if ($bot !== ''): ?><a href="https://t.me/<?= $e($bot) ?>" rel="noopener" target="_blank">Telegram</a><?php endif; ?>
+            <a href="<?= $e($app->termsUrl()) ?>" target="_blank" rel="noopener">Terms</a>
+        </footer>
     <?php endif; ?>
 </main>
 <script type="application/json" id="panel-config"><?= json_encode($client, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
 <script src="qrcode.js?v=1.4.4"></script>
-<script src="panel.js?v=4"></script>
-<script src="panel-app.js?v=1"></script>
+<script src="panel.js?v=5"></script>
+<script src="panel-app.js?v=2"></script>
 </body>
 </html>

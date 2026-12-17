@@ -504,6 +504,8 @@ This adds up to three items to the MagnusBilling 8 panel menu. Customers also ge
 
 You can also open the page straight away while logged in to the panel: `https://<your panel domain>/pay/panel/` (admins land on the admin dashboard).
 
+Opened on its own (not inside MagnusBilling), the page is a full customer portal in the same look and colours as the payment page (`site.theme`): a top bar with the logo, the balance (a link to Top up), **Log out**, and for admins **⚙️ MagnusBilling**. Customers who are not logged in are sent to the website's login page (`/login/?next=…`), which brings them back after login. Inside MagnusBilling's window the top bar is hidden.
+
 - **📊 Dashboard & support**: one page with tabs. Admins and customers see different tabs (below).
 - **💳 Top up**: the customer's balance, a crypto top-up (amount buttons, promo codes) and their recent payments. It works like the payment website, but the account is always the logged-in customer's own.
 - **🔐 Telegram & security**:
@@ -518,6 +520,7 @@ If only one Extra slot is free, only **Dashboard & support** is added. Top up an
 | --- | --- |
 | 🏠 Home | Balance, calls and spend today / 7 days / 30 days, a 14-day chart, calls running now, the 5 latest calls, and announcements from you (they can hide them) |
 | 📞 Calls | Their call history with search by number, ▶ recordings and failed calls (both only if their MagnusBilling group may open call records), and a CSV download of 30 days |
+| ☎️ SIP lines | Each of their SIP accounts with what a phone, softphone or PBX needs: username, password (hidden until **Show**), server, port, caller ID, codecs, and whether it is connected now. **Copy** buttons on each. Only their own lines; up to 30 password views per 10 minutes |
 | 💬 Support | A chat with you. Replies arrive here and in Telegram if they have linked it. Up to 8 messages per 10 minutes |
 | 💳 Top up, 🔐 Telegram & security | As above |
 
@@ -527,9 +530,11 @@ If only one Extra slot is free, only **Dashboard & support** is added. Top up an
 | --- | --- |
 | 📊 Dashboard | How many customers (total, active, waiting for activation, blocked, new today / this week, low balance, linked to Telegram, called this week), the total balance, the newest sign-ups waiting for activation, calls and profit today / 7 days / 30 days, a 14-day chart, live calls, top customers today, top countries, top-ups, and unanswered support chats. It refreshes every minute |
 | 👥 Customers | Filter (active, pending, blocked, low balance, Telegram, new) and search by username, name, email or phone. Buttons: **Activate**, **Block / Unblock**, **± Credit** (adds or removes balance with a note), **✉️ Message**, **📞 Calls** |
-| 💬 Inbox | Every support chat, from the panel and from the bot, in one list. Reply here and the answer goes to the panel and to the customer's Telegram. Telegram users who have no account yet show with their Telegram name |
-| 📣 Send message | Send to one customer, all active customers, customers with a low balance, or everyone who uses the bot. The form shows how many will get it. Choose a panel announcement (1–90 days), a Telegram message, or both. Telegram messages go out in the background with a progress bar |
+| 💬 Inbox | Every support chat, from the panel and from the bot, in one list. Reply here and the answer goes to the panel and to the customer's Telegram. Telegram users who have no account yet show with their Telegram name. Saved replies sit above the reply box: one click fills it in |
+| 📣 Send message | Send to one customer, all active customers, customers with a low balance, or everyone who uses the bot. The form shows how many will get it. Choose a panel announcement (1–90 days), a Telegram message, or both. Telegram messages go out in the background with a progress bar. **⚡ Saved messages** fill the text and pick who gets it in one click |
 | 📞 Calls | All calls with profit, filter by customer and number, failed calls, ▶ recordings and a CSV download |
+
+**Saved messages.** Ten ready-made texts come with it: 💰 Low balance, 🛠 Maintenance, ⚠️ Route problem, ✅ Service restored, 📲 Connect Telegram (for all customers), and 👋 Welcome, 👀 Checking it, 📞 Call details, 🔧 Fixed, 💳 How to top up (for one customer). Change them, delete them or add your own (up to 60) in the **Saved messages** box on 📣 Send message, or write a message and press **💾 Save this text as a saved message**. They are shared by all admins. In the text, `{pay}` becomes the top-up page address, `{panel}` the panel address, `{bot}` the Telegram bot link and `{site}` your site name. Deleted starter texts do not come back on updates.
 
 Notes:
 
@@ -589,7 +594,24 @@ If there is not enough disk space for the whole database plus 1 GB to spare, it 
 
 Customers and admins see the new items the next time they log in, because MagnusBilling builds the menu at login.
 
-To remove the items, run this. It puts the exact previous menu settings back, keeps everything else that has changed since, and keeps the backups:
+### Direct portal: customers never see MagnusBilling's desktop
+
+With `--direct`, customers who open the panel address (`/panel/`) get the portal (`/pay/panel/`) instead of MagnusBilling's desktop. The website's login page already opens the portal after login (and asks for the two-step code itself), so customers only ever see your own pages. It needs the Unity Carrier website (`/login/`) on the same server:
+
+```bash
+bash /var/www/unitycarrier-pay/panel-addon.sh --panel-url https://www.unitycarrier.com/panel/ --direct
+```
+
+- It is one Apache file, `/etc/apache2/conf-available/unitycarrier-portal.conf`. It only sends a browser that opens `/panel/` itself (a page load, nothing after `?`). MagnusBilling's own requests (`/panel/index.php/…`, scripts, images) are never touched. MagnusBilling's files are not changed either, so MagnusBilling updates keep working and do not undo it.
+- The file is tested with `apache2ctl configtest` before Apache reloads; if Apache does not accept it, it is taken out again.
+- Admins open MagnusBilling with **⚙️ MagnusBilling** at the top of the portal. That sets a cookie (`uc_classic`) in that browser, and from then on `/panel/` opens MagnusBilling there as before. `/panel/?classic` always opens it.
+- Turn it off again (the menu items stay):
+
+```bash
+bash /var/www/unitycarrier-pay/panel-addon.sh --direct-off
+```
+
+To remove the items, run this. It puts the exact previous menu settings back, keeps everything else that has changed since, and keeps the backups (it also turns the direct portal off):
 
 ```bash
 bash /var/www/unitycarrier-pay/panel-addon.sh --uninstall
@@ -766,6 +788,8 @@ This only sets the links.
 - `oxapay.under_paid_coverage`: accept payments up to this percentage short, for example `1` to absorb small wallet rounding.
 - `oxapay.to_currency`: for example `USDT`, to auto-convert received coins.
 - **MySQL instead of SQLite**: create a database and user, then set `database.dsn` to `mysql:host=127.0.0.1;dbname=oxapay_gateway;charset=utf8mb4` and fill in `username`/`password`. Tables are created automatically.
+- `panel.site_login_url`: the website login page the portal sends logged-out visitors to. Empty = `/login/` when the Unity Carrier website is installed in the same web root, else the MagnusBilling panel.
+- `panel.sip_server`, `panel.sip_port`: the SIP server and port shown on the ☎️ SIP lines tab. Empty server = the domain the page is opened on, without `www.`.
 - `app.trust_proxy_headers`: set to `true` only behind Cloudflare or a reverse proxy, so rate limits see the real visitor IP.
 
 ## Security on the MagnusBilling server
