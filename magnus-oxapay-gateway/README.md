@@ -529,18 +529,25 @@ If only one Extra slot is free, only **Dashboard & support** is added. Top up an
 | Tab | What it does |
 | --- | --- |
 | 📊 Dashboard | How many customers (total, active, waiting for activation, blocked, new today / this week, low balance, linked to Telegram, called this week), the total balance, the newest sign-ups waiting for activation, calls and profit today / 7 days / 30 days, a 14-day chart, live calls, top customers today, top countries, top-ups, and unanswered support chats. It refreshes every minute |
-| 👥 Customers | Filter (active, pending, blocked, low balance, Telegram, new) and search by username, name, email or phone. Buttons: **Activate**, **Block / Unblock**, **± Credit** (adds or removes balance with a note), **✉️ Message**, **📞 Calls** |
+| 👥 Customers | Filter (active, pending, blocked, low balance, Telegram, new) and search by username, name, email or phone. Buttons: **Activate**, **Block / Unblock**, **± Credit** (adds or removes balance with a note), **✉️ Message**, **📞 Calls**, **📜 Show / Hide calls**. Below the list: **🧹 Set balances of inactive accounts to 0** |
 | 💬 Inbox | Every support chat, from the panel and from the bot, in one list. Reply here and the answer goes to the panel and to the customer's Telegram. Telegram users who have no account yet show with their Telegram name. Saved replies sit above the reply box: one click fills it in |
 | 📣 Send message | Send to one customer, all active customers, customers with a low balance, or everyone who uses the bot. The form shows how many will get it. Choose a panel announcement (1–90 days), a Telegram message, or both. Telegram messages go out in the background with a progress bar. **⚡ Saved messages** fill the text and pick who gets it in one click |
 | 📞 Calls | All calls with profit, filter by customer and number, failed calls, ▶ recordings and a CSV download |
 
 **Call records are hidden until you turn them on.** Customers do not see their calls or call prices (no 📞 Calls tab, no call figures on Home, no CSV) until an admin turns call records on for the account: **📜 Show calls** on the customer in 👥 Customers, or **📜 Enable CDR** in the bot. It is the same switch, so it changes the panel and the bot together; **📜 Hide calls** turns it off again. Customers with Telegram are told when it is turned on. Admins always see all calls.
 
+**🧹 Set balances of inactive accounts to 0.** At the bottom of 👥 Customers. Choose which accounts:
+
+- **Blocked (inactive) accounts**: status inactive in MagnusBilling, with credit left.
+- **No calls and no top-ups for** 30, 60, 90, 180 or 365 days: any status, with credit left, no call and no paid top-up in that time, and created before that time (newer accounts are left alone).
+
+**Check which accounts** lists them with their balance and the total, and nothing changes yet. **Set these N balances to 0** asks you to confirm, then takes each balance off with a MagnusBilling refill (note: "balance cleared, inactive account" or "balance cleared, no calls for N days"), 15 accounts at a time with a progress bar. Each account is checked again just before its balance is removed, and is only done once even if the page is opened twice. When it ends you can download a CSV of who was set to 0 and how much was removed. To give a balance back, use **± Credit**. It needs "create" on Refill, and does at most 5000 accounts and 5 runs an hour per admin.
+
 **Saved messages.** Ten ready-made texts come with it: 💰 Low balance, 🛠 Maintenance, ⚠️ Route problem, ✅ Service restored, 📲 Connect Telegram (for all customers), and 👋 Welcome, 👀 Checking it, 📞 Call details, 🔧 Fixed, 💳 How to top up (for one customer). Change them, delete them or add your own (up to 60) in the **Saved messages** box on 📣 Send message, or write a message and press **💾 Save this text as a saved message**. They are shared by all admins. In the text, `{pay}` becomes the top-up page address, `{panel}` the panel address, `{bot}` the Telegram bot link and `{site}` your site name. Deleted starter texts do not come back on updates.
 
 Notes:
 
-- Buttons follow the admin's MagnusBilling rights: **Block** and **📜 Show / Hide calls** need "update" on Users, **± Credit** needs "create" on Refill. Admins with full rights see everything.
+- Buttons follow the admin's MagnusBilling rights: **Block** and **📜 Show / Hide calls** need "update" on Users, **± Credit** and **🧹 Set balances to 0** need "create" on Refill. Admins with full rights see everything.
 - Changes go through the MagnusBilling API, the same way as the bot's admin buttons, so they show in MagnusBilling's own logs. When a pending account is activated, its linked Telegram chats are told.
 - Recordings and CSV downloads need the page's own token, so a link cannot be reused from another site. Recordings play as MP3 when `ffmpeg` is installed.
 - Telegram support messages to the bot also appear in the Inbox. Admins still get them in Telegram, and **✍️ Reply** there works as before.

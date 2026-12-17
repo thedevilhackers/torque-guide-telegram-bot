@@ -751,6 +751,109 @@
         loadUsers();
     }
 
+    // ------------------------------------- customers: set balances of inactive accounts to 0
+
+    if (cfg.tab === 'users' && $('clear-form')) {
+        var clearForm = $('clear-form');
+        var clearBox = $('clear-result');
+        var clearMsg = $('clear-msg');
+        var clearKind = function () {
+            var checked = clearForm.querySelector('input[name="clear-kind"]:checked');
+            return checked ? checked.value : 'blocked';
+        };
+        // "3 blocked (inactive) accounts", "1 account with no calls and no top-ups for 90 days"
+        var clearWho = function (p, n) {
+            return p.kind === 'idle' ? plural(n, 'account') + ' with no calls and no top-ups for ' + p.days + ' days' : plural(n, 'blocked (inactive) account');
+        };
+        var csvLink = function (rows) {
+            var lines = ['Username,Status,Removed'];
+            rows.forEach(function (r) { lines.push([r.username, r.status, r.amount.toFixed(4)].map(function (v) { return '"' + String(v).replace(/"/g, '""') + '"'; }).join(',')); });
+            var a = link('#', '⬇ List of changed accounts (CSV)', 'small');
+            a.href = URL.createObjectURL(new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv' }));
+            a.setAttribute('download', 'balances-set-to-0-' + new Date().toISOString().slice(0, 10) + '.csv');
+            return a;
+        };
+        $('clear-days').addEventListener('change', function () {
+            clearForm.querySelector('input[value="idle"]').checked = true;
+        });
+
+        var runClear = function (p, button) {
+            var bar = el('span');
+            var status = el('p', { class: 'small muted', text: 'Starting…' });
+            var cleared = [];
+            clear(clearBox).appendChild(el('div', { class: 'clear-bar' }, [bar]));
+            clearBox.appendChild(status);
+            var show = function (r) {
+                cleared = cleared.concat(r.cleared);
+                bar.style.width = Math.round(r.next * 100 / Math.max(1, r.total)) + '%';
+                status.textContent = r.next + ' of ' + r.total + ' checked · ' + plural(r.done, 'balance') + ' set to 0 · ' + money(r.removed) + ' removed';
+            };
+            var finish = function (r, err) {
+                busy(button, false);
+                if (r) status.hidden = true;
+                var parts = [el('p', { class: 'clear-sum' }, r
+                    ? [el('b', { text: plural(r.done, 'balance') + ' set to 0' }), ' · ' + money(r.removed) + ' removed'
+                        + (r.skipped ? ' · ' + plural(r.skipped, 'account') + ' skipped (balance or activity changed meanwhile)' : '')]
+                    : [el('b', { text: 'Stopped.' })])];
+                if (cleared.length) parts.push(csvLink(cleared));
+                clearBox.appendChild(el('div', {}, parts));
+                if (err) say(clearMsg, err.message, 'err');
+                else say(clearMsg, 'Done. Each change is a refill in MagnusBilling with a note.', 'ok');
+                loadUsers();
+            };
+            var step = function (r) {
+                show(r);
+                if (r.finished) { finish(r, null); return; }
+                post('clear_more', { job: r.job }).then(step).catch(function (err) { finish(null, err); });
+            };
+            post('clear_start', { kind: p.kind, days: p.days, expect: p.count }).then(step).catch(function (err) { finish(null, err); });
+        };
+
+        clearForm.addEventListener('submit', function (ev) {
+            ev.preventDefault();
+            var button = $('clear-check');
+            clearMsg.hidden = true;
+            busy(button, true, 'Checking…');
+            post('clear_preview', { kind: clearKind(), days: parseInt($('clear-days').value, 10) }).then(function (p) {
+                busy(button, false);
+                clear(clearBox);
+                clearBox.hidden = false;
+                if (!p.count) {
+                    clearBox.appendChild(el('p', { class: 'clear-sum', text: (p.kind === 'idle' ? 'No account with no calls and no top-ups for ' + p.days + ' days' : 'No blocked (inactive) account') + ' has credit left. Nothing to do.' }));
+                    return;
+                }
+                clearBox.appendChild(el('p', { class: 'clear-sum' }, [
+                    el('b', { text: clearWho(p, p.count) }), ' · ', el('b', { text: money(p.total) }), ' credit left in total'
+                ]));
+                var list = el('div', { class: 'users clear-list' });
+                p.customers.forEach(function (c) {
+                    list.appendChild(el('div', { class: 'user' }, [
+                        el('div', { class: 'u-main' }, [
+                            el('div', { class: 'u-name' }, [el('b', { text: c.username }), ' ', statusBadge(c.status)]),
+                            el('small', { class: 'muted', text: [c.name, c.last_call ? 'last call ' + callTime(c.last_call) : 'no calls yet', c.created ? 'joined ' + shortDate(c.created) : ''].filter(Boolean).join(' · ') })
+                        ]),
+                        el('div', { class: 'u-credit' }, [el('b', { text: money(c.credit) }), el('small', { class: 'muted', text: 'balance' })])
+                    ]));
+                });
+                clearBox.appendChild(list);
+                if (p.count > p.customers.length) {
+                    clearBox.appendChild(el('p', { class: 'muted small', text: 'The ' + p.customers.length + ' largest balances are shown; all ' + p.count + ' accounts are included.' }));
+                }
+                var go = el('button', { type: 'button', class: 'btn danger', text: p.count === 1 ? 'Set this balance to 0' : 'Set these ' + p.count + ' balances to 0' });
+                go.addEventListener('click', function () {
+                    if (!confirmText('Set the balance of ' + clearWho(p, p.count) + ' to 0?\n'
+                        + money(p.total) + ' is removed in total. This cannot be undone in one step (you can give credit back per account with ± Credit).')) return;
+                    busy(go, true, 'Working…');
+                    runClear(p, go);
+                });
+                clearBox.appendChild(el('div', { class: 'actions' }, [go]));
+            }).catch(function (err) {
+                busy(button, false);
+                say(clearMsg, err.message, 'err');
+            });
+        });
+    }
+
     // ----------------------------------------------------------------- inbox
 
     if (cfg.tab === 'inbox') {

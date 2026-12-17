@@ -274,6 +274,170 @@ final class AdminPanel
         return $this->customer($id);
     }
 
+    // ------------------------------------------------- clear balances of inactive accounts
+
+    /** Accounts changed per request while clearing balances; the page asks for the next ones until done. */
+    private const CLEAR_BATCH = 15;
+    private const CLEAR_MAX = 5000;
+
+    /**
+     * Which accounts "set balances to 0" takes: blocked (inactive) accounts, or accounts with no calls and no top-ups
+     * for $days days (and older than that). Only positive balances.
+     *
+     * @return array{where:string, params:list<string>, note:string}
+     */
+    private function clearFilter(string $kind, int $days): array
+    {
+        if ($kind === 'blocked') {
+            return ['where' => ' AND u.credit > 0 AND (u.active = 0 OR u.active IS NULL)', 'params' => [], 'note' => 'balance cleared, inactive account'];
+        }
+        if ($kind !== 'idle') {
+            throw new UserError('bad_request', 'Choose which accounts.');
+        }
+        if ($days < 7 || $days > 3650) {
+            throw new UserError('bad_request', 'Choose between 7 and 3650 days.');
+        }
+        $cutoff = date('Y-m-d', (int) strtotime((new CallLog($this->app, $this->magnus))->date() . ' -' . $days . ' days')) . ' 00:00:00';
+
+        return [
+            // lastuse is when the account last called; the call records and top-ups are checked too, to be safe.
+            'where' => ' AND u.credit > 0 AND u.creationdate < ? AND (u.lastuse IS NULL OR u.lastuse < ?)'
+                . ' AND NOT EXISTS (SELECT 1 FROM pkg_cdr c WHERE c.id_user = u.id AND c.starttime >= ?)'
+                . ' AND NOT EXISTS (SELECT 1 FROM pkg_refill r WHERE r.id_user = u.id AND r.credit > 0 AND r.date >= ?)',
+            'params' => [$cutoff, $cutoff, $cutoff, $cutoff],
+            'note' => 'balance cleared, no calls for ' . $days . ' days',
+        ];
+    }
+
+    /**
+     * The accounts whose balance would be set to 0, the 50 largest balances first.
+     *
+     * @return array{kind:string, days:int, count:int, total:float, customers:list<array<string,mixed>>}
+     */
+    public function clearPreview(string $kind, int $days): array
+    {
+        $this->need('refill', 'c', 'change balances');
+        $filter = $this->clearFilter($kind, $days);
+        $sum = $this->rows('SELECT COUNT(*) AS n, SUM(u.credit) AS total' . $this->customers() . $filter['where'], $filter['params'])[0] ?? [];
+        $rows = $this->rows('SELECT u.*' . $this->customers() . $filter['where'] . ' ORDER BY u.credit DESC, u.id LIMIT 50', $filter['params']);
+
+        return [
+            'kind' => $kind,
+            'days' => $kind === 'idle' ? $days : 0,
+            'count' => (int) ($sum['n'] ?? 0),
+            'total' => round((float) ($sum['total'] ?? 0), 2),
+            'customers' => array_map([$this, 'customerRow'], $rows),
+        ];
+    }
+
+    /**
+     * Starts setting the balances to 0 for the accounts the admin checked ($expect of them), and does the first ones.
+     *
+     * @return array<string,mixed> progress, see clearMore()
+     */
+    public function clearStart(string $kind, int $days, int $expect): array
+    {
+        $this->need('refill', 'c', 'change balances');
+        $filter = $this->clearFilter($kind, $days);
+        $ids = array_map('intval', array_column($this->rows('SELECT u.id' . $this->customers() . $filter['where']
+            . ' ORDER BY u.id LIMIT ' . (self::CLEAR_MAX + 1), $filter['params']), 'id'));
+        if ($ids === []) {
+            throw new UserError('nobody', 'No account matches any more. Nothing was changed.');
+        }
+        if (count($ids) > self::CLEAR_MAX) {
+            throw new UserError('too_many', 'More than ' . self::CLEAR_MAX . ' accounts match. Choose a longer time first.');
+        }
+        if (count($ids) !== $expect) {
+            throw new UserError('changed', 'The list changed since you checked it: ' . count($ids) . ' accounts match now. Press Check again.', 409);
+        }
+        if (!$this->app->db()->rateLimit('panel_clear:' . strtolower($this->admin), 5, 3600)) {
+            throw new UserError('rate_limited', 'Balances were cleared several times in the last hour. Please wait a while.', 429);
+        }
+        $job = bin2hex(random_bytes(8));
+        $this->app->db()->kvSet('clear:' . $job, (string) json_encode([
+            'kind' => $kind, 'days' => $days, 'admin' => $this->admin, 'ids' => $ids, 'next' => 0, 'done' => 0, 'skipped' => 0, 'removed' => 0.0,
+        ]));
+        $this->app->log('info', 'Panel admin started clearing balances', ['kind' => $kind, 'days' => $days, 'accounts' => count($ids), 'admin' => $this->admin]);
+
+        return $this->clearMore($job);
+    }
+
+    /**
+     * Sets the next balances of a started run to 0. Each account is checked again first (still matching, still a
+     * positive balance) and is changed at most once, even if the page asks twice.
+     *
+     * @return array{job:string, total:int, next:int, done:int, skipped:int, removed:float, finished:bool, cleared:list<array<string,mixed>>}
+     */
+    public function clearMore(string $job): array
+    {
+        $this->need('refill', 'c', 'change balances');
+        $db = $this->app->db();
+        $raw = preg_match('/^[0-9a-f]{16}$/', $job) ? $db->kvGet('clear:' . $job) : null;
+        $state = $raw !== null ? json_decode($raw, true) : null;
+        if (!is_array($state) || ($state['admin'] ?? '') !== $this->admin) {
+            throw new UserError('not_found', 'This run is finished or was started by another admin. Press Check again.', 404);
+        }
+        $filter = $this->clearFilter((string) $state['kind'], (int) $state['days']);
+        $ids = $state['ids'];
+        $cleared = [];
+        $end = min(count($ids), (int) $state['next'] + self::CLEAR_BATCH);
+        $save = function () use (&$state, $db, $job): void {
+            $db->kvSet('clear:' . $job, $state['next'] >= count($state['ids']) ? null : (string) json_encode($state));
+        };
+        for ($i = (int) $state['next']; $i < $end; $i++) {
+            $id = (int) $ids[$i];
+            $rows = $this->rows('SELECT u.*' . $this->customers() . ' AND u.id = ?' . $filter['where'], array_merge([$id], $filter['params']));
+            $credit = $rows !== [] ? round((float) $rows[0]['credit'], 4) : 0.0;
+            if ($credit <= 0) {
+                $state['skipped']++;
+                $state['next'] = $i + 1;
+                continue;
+            }
+            // Claim the account for this run, so two requests can never take its balance twice.
+            $claim = 'clear:' . $job . ':' . $id;
+            try {
+                $db->insert('rate_limits', ['rkey' => $claim, 'window_start' => time(), 'hits' => 1]);
+            } catch (\Throwable $e) {
+                $state['skipped']++;
+                $state['next'] = $i + 1;
+                continue;
+            }
+            $username = (string) $rows[0]['username'];
+            try {
+                $this->app->adminTools()->adjustCredit(['id' => $id, 'username' => $username], '-' . number_format($credit, 4, '.', ''),
+                    $filter['note'], $this->admin, 'Panel admin');
+            } catch (UserError $e) {
+                if ($e->errorCode !== 'not_confirmed') { // not_confirmed: it may have gone through, so never retry that one
+                    $db->run('DELETE FROM ' . $db->table('rate_limits') . ' WHERE rkey = ?', [$claim]);
+                }
+                $state['next'] = $e->errorCode === 'not_confirmed' ? $i + 1 : $i;
+                $save();
+                throw new UserError($e->errorCode, 'Stopped at ' . $username . ': ' . $e->getMessage() . ' ' . $state['done'] . ' balances were set to 0 before that.', $e->httpStatus);
+            }
+            $state['done']++;
+            $state['removed'] = round((float) $state['removed'] + $credit, 4);
+            $state['next'] = $i + 1;
+            $cleared[] = ['username' => $username, 'amount' => $credit, 'status' => self::STATUS[(int) ($rows[0]['active'] ?? 0)] ?? 'blocked'];
+        }
+        $save();
+        $finished = $state['next'] >= count($ids);
+        if ($finished) {
+            $this->app->log('info', 'Panel admin cleared balances', ['kind' => $state['kind'], 'days' => $state['days'], 'cleared' => $state['done'],
+                'skipped' => $state['skipped'], 'removed' => $state['removed'], 'admin' => $this->admin]);
+        }
+
+        return [
+            'job' => $job,
+            'total' => count($ids),
+            'next' => (int) $state['next'],
+            'done' => (int) $state['done'],
+            'skipped' => (int) $state['skipped'],
+            'removed' => round((float) $state['removed'], 2),
+            'finished' => $finished,
+            'cleared' => $cleared,
+        ];
+    }
+
     /**
      * Adds (positive) or removes (negative) credit through a MagnusBilling refill.
      *

@@ -3081,6 +3081,64 @@ test('panel calls: admins turn a customer\'s call records on and off (the same s
     throwsUserError(function () use ($limited, $row) { $limited->setCallRecords((int) $row['id'], true); }, 'forbidden');
 });
 
+test('panel admin: set balances of blocked or unused accounts to 0, checked first, each account once', function () {
+    [$app, $fake, $pdo] = adminApp();
+    $pdo->exec('CREATE TABLE pkg_refill (id INTEGER PRIMARY KEY AUTOINCREMENT, id_user INTEGER, credit REAL, description TEXT, date TEXT)');
+    $old = date('Y-m-d H:i:s', strtotime('-200 days'));
+    $add = $pdo->prepare('INSERT INTO pkg_user (id, id_group, username, credit, active, creationdate, lastuse) VALUES (?, 3, ?, ?, ?, ?, ?)');
+    foreach ([
+        [40, 'dave', 7.25, 1, $old, '0000-00-00 00:00:00'],                          // never called: unused
+        [41, 'erin', 4, 1, $old, '0000-00-00 00:00:00'],                             // topped up 5 days ago: kept
+        [42, 'frank', 2, 1, $old, date('Y-m-d H:i:s', strtotime('-1 day'))],          // used yesterday: kept
+        [43, 'gina', -3, 0, $old, '0000-00-00 00:00:00'],                            // blocked but owes money: kept
+    ] as $u) {
+        $add->execute($u);
+        $fake->users[$u[0]] = ['id' => $u[0], 'username' => $u[1], 'credit' => $u[2], 'active' => $u[3], 'firstname' => '', 'lastname' => '', 'mix_monitor_format' => 'gsm'];
+    }
+    $pdo->exec("INSERT INTO pkg_refill (id_user, credit, description, date) VALUES (41, 5, 'top-up', '" . date('Y-m-d H:i:s', strtotime('-5 days')) . "')");
+    $admin = panelFor($app, $pdo, 1, 'root', true)->admin();
+
+    $blocked = $admin->clearPreview('blocked', 0);
+    same([1, 3.0, ['bob']], [$blocked['count'], $blocked['total'], array_column($blocked['customers'], 'username')], 'blocked with credit left');
+    $idle = $admin->clearPreview('idle', 30);
+    same(['dave', 'bob'], array_column($idle['customers'], 'username'), 'no calls, no top-ups for 30 days, largest first');
+    same(10.25, $idle['total']);
+    same(['carol', 'dave', 'bob'], array_column($admin->clearPreview('idle', 7)['customers'], 'username'), 'carol called 10 days ago, so she counts at 7 days');
+    throwsUserError(function () use ($admin) { $admin->clearPreview('idle', 2); }, 'bad_request');
+    throwsUserError(function () use ($admin) { $admin->clearPreview('everyone', 30); }, 'bad_request');
+    throwsUserError(function () use ($admin) { $admin->clearStart('idle', 30, 5); }, 'changed');
+
+    $run = $admin->clearStart('idle', 30, 2);
+    same([true, 2, 0, 10.25], [$run['finished'], $run['done'], $run['skipped'], $run['removed']]);
+    same(['bob', 'dave'], array_column($run['cleared'], 'username'), 'cleared in account order');
+    same([0.0, 0.0], [(float) $pdo->query('SELECT credit FROM pkg_user WHERE id = 40')->fetchColumn(), (float) $pdo->query('SELECT credit FROM pkg_user WHERE id = 9')->fetchColumn()]);
+    same([4.0, 2.0, -3.0], array_map(function ($id) use ($pdo) { return (float) $pdo->query('SELECT credit FROM pkg_user WHERE id = ' . $id)->fetchColumn(); }, [41, 42, 43]), 'others untouched');
+    $last = end($fake->refills);
+    same(-7.25, $last['credit'], 'the whole balance of the last one (dave)');
+    check(strpos($last['description'], 'balance cleared, no calls for 30 days') !== false, 'refill note: ' . $last['description']);
+    same(0, $admin->clearPreview('idle', 30)['count'], 'nothing left');
+    throwsUserError(function () use ($admin, $run) { $admin->clearMore($run['job']); }, 'not_found');
+
+    // Many accounts go in batches; an account is never charged twice.
+    for ($i = 0; $i < 20; $i++) {
+        $add->execute([100 + $i, 'blk' . $i, 1.5, 0, $old, '0000-00-00 00:00:00']);
+        $fake->users[100 + $i] = ['id' => 100 + $i, 'username' => 'blk' . $i, 'credit' => 1.5, 'active' => 0, 'firstname' => '', 'lastname' => '', 'mix_monitor_format' => 'gsm'];
+    }
+    $first = $admin->clearStart('blocked', 0, 20);
+    same([false, 15, 20], [$first['finished'], $first['done'], $first['total']]);
+    $refills = count($fake->refills);
+    // A second request for the same accounts (two tabs): the claimed ones are skipped.
+    $state = json_decode((string) $app->db()->kvGet('clear:' . $first['job']), true);
+    $state['next'] = 10;
+    $app->db()->kvSet('clear:' . $first['job'], (string) json_encode($state));
+    $second = $admin->clearMore($first['job']);
+    same([true, 20, 5], [$second['finished'], $second['done'], count($fake->refills) - $refills], 'only the 5 left were charged');
+    same(0, (int) $pdo->query('SELECT COUNT(*) FROM pkg_user WHERE credit <> 0 AND id >= 100')->fetchColumn());
+
+    $other = panelFor($app, $pdo, 1, 'root', true, ['user' => 'ru', 'refill' => 'r'])->admin();
+    throwsUserError(function () use ($other) { $other->clearPreview('blocked', 0); }, 'forbidden');
+});
+
 test('panel calls: recordings only for the account they belong to', function () {
     [$app, , $pdo, $dir] = recordingApp();
     $pdo->exec('CREATE TABLE pkg_group_user (id INTEGER PRIMARY KEY, name TEXT, id_user_type INTEGER)');

@@ -221,6 +221,8 @@ html.framed .topbar { display: none; }
 .btn.wide { width: 100%; padding: 13px 18px; font-size: 16px; }
 .btn.ghost { background: transparent; color: var(--err); border: 1px solid var(--err-soft); box-shadow: none; }
 .btn.ghost:hover { background: var(--err-soft); }
+.btn.danger { background: var(--err); color: #fff; box-shadow: none; }
+.btn.danger:hover { color: #fff; }
 .btn.light { background: var(--accent-soft); color: var(--accent-dark); border: 1px solid var(--soft-border); box-shadow: none; }
 .btn.light:hover { filter: none; background: var(--hover); color: var(--accent-dark); }
 .small-btn { padding: 7px 14px; font-size: 14px; }
@@ -485,6 +487,15 @@ legend { font-weight: 700; font-size: 14px; padding: 0 6px; }
 .audience label, .where label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
 .audience label span { display: grid; }
 .audience small { color: var(--muted); }
+.clear-form { display: grid; gap: 12px; margin-top: 12px; justify-items: start; }
+.clear-form fieldset { justify-self: stretch; }
+.clear-form select { width: auto; display: inline-block; margin-left: 4px; padding: 4px 8px; font: inherit; font-weight: 700; }
+.clear-sum { margin: 14px 0 10px; font-size: 15px; }
+.clear-sum b { font-size: 18px; }
+.clear-list { max-height: 330px; overflow: auto; border: 1px solid var(--line); border-radius: 12px; padding: 0 14px; margin-bottom: 12px; background: var(--surface-2); }
+#clear-result .actions { margin-top: 12px; }
+.clear-bar { height: 8px; border-radius: 99px; background: var(--chip-bg); overflow: hidden; margin: 10px 0; }
+.clear-bar > span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width .3s; }
 .audience input[type=radio], .where input[type=checkbox] { width: auto; margin-top: 4px; accent-color: var(--accent); }
 .where .days { align-items: center; color: var(--muted); font-size: 14px; }
 #send-user { margin: -2px 0 4px 26px; width: calc(100% - 26px); }

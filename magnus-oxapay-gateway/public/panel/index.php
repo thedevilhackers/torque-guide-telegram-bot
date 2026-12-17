@@ -205,6 +205,15 @@ if ($isPost) {
             case 'user_credit':
                 $result = $panel->admin()->credit($int('id'), $str('amount'), $str('note'));
                 break;
+            case 'clear_preview':
+                $result = $panel->admin()->clearPreview($str('kind'), $int('days'));
+                break;
+            case 'clear_start':
+                $result = $panel->admin()->clearStart($str('kind'), $int('days'), $int('expect'));
+                break;
+            case 'clear_more':
+                $result = $panel->admin()->clearMore($str('job'));
+                break;
             case 'user_cdr':
                 $result = $panel->admin()->setCallRecords($int('id'), !empty($input['on']));
                 break;
@@ -361,7 +370,7 @@ $client['login'] = $siteLogin !== '' ? $siteLogin : $magnusPath;
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=<?= Settings::THEME_FONTS[$theme] ?>&display=swap">
-    <link rel="stylesheet" href="panel.css?v=6">
+    <link rel="stylesheet" href="panel.css?v=8">
 </head>
 <body>
 <div class="backdrop" aria-hidden="true"></div>
@@ -566,6 +575,25 @@ $client['login'] = $siteLogin !== '' ? $siteLogin : $magnusPath;
                 </div>
                 <p class="msg" id="users-msg" role="status" hidden></p>
             </section>
+            <?php if ($panel->admin()->can('refill', 'c')): ?>
+                <section class="card" id="clear">
+                    <h2>🧹 Set balances of inactive accounts to 0</h2>
+                    <p class="muted small">Removes the remaining credit of accounts nobody uses. Check first: nothing changes until you confirm. Each balance is taken off with a MagnusBilling refill (with a note), so it shows in the account's refill history and you can give it back with ± Credit.</p>
+                    <form id="clear-form" class="clear-form">
+                        <fieldset class="audience">
+                            <legend>Which accounts</legend>
+                            <label><input type="radio" name="clear-kind" value="blocked" checked> <span><b>Blocked (inactive) accounts</b><small>Status inactive in MagnusBilling, with credit left</small></span></label>
+                            <label><input type="radio" name="clear-kind" value="idle"> <span><b>No calls and no top-ups for
+                                <select id="clear-days" aria-label="Days without calls or top-ups">
+                                    <?php foreach ([30, 60, 90, 180, 365] as $d): ?><option value="<?= $d ?>"<?= $d === 90 ? ' selected' : '' ?>><?= $d ?> days</option><?php endforeach; ?>
+                                </select></b><small>Any status. Accounts newer than that are left alone</small></span></label>
+                        </fieldset>
+                        <button class="btn light" type="submit" id="clear-check">Check which accounts</button>
+                    </form>
+                    <div id="clear-result" hidden></div>
+                    <p class="msg" id="clear-msg" role="status" hidden></p>
+                </section>
+            <?php endif; ?>
 
         <?php elseif ($tab === 'inbox'): ?>
             <div class="inbox">
@@ -826,6 +854,6 @@ $client['login'] = $siteLogin !== '' ? $siteLogin : $magnusPath;
 <script type="application/json" id="panel-config"><?= json_encode($client, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
 <script src="qrcode.js?v=1.4.4"></script>
 <script src="panel.js?v=5"></script>
-<script src="panel-app.js?v=3"></script>
+<script src="panel-app.js?v=5"></script>
 </body>
 </html>
