@@ -14,7 +14,7 @@ namespace Gateway;
 final class MagnusSession
 {
     /**
-     * @return array{id_user:int, username:string, is_client:bool, is_admin:bool, session_id:string}|null
+     * @return array{id_user:int, username:string, is_client:bool, is_admin:bool, session_id:string, actions:array<string,string>}|null
      */
     public static function read(App $app): ?array
     {
@@ -37,7 +37,8 @@ final class MagnusSession
 
     /**
      * @param array<string,mixed> $session
-     * @return array{id_user:int, username:string, is_client:bool, is_admin:bool, session_id:string}|null
+     * @return array{id_user:int, username:string, is_client:bool, is_admin:bool, session_id:string, actions:array<string,string>}|null
+     *         actions: MagnusBilling's permissions of the admin's group, module => letters (c r u d), set at login
      */
     public static function fromArray(array $session, string $sessionId): ?array
     {
@@ -56,6 +57,7 @@ final class MagnusSession
             'is_client' => !empty($session['isClient']),
             'is_admin' => !empty($session['isAdmin']),
             'session_id' => $sessionId,
+            'actions' => array_map('strval', array_filter(is_array($session['action'] ?? null) ? $session['action'] : [], 'is_scalar')),
         ];
     }
 }

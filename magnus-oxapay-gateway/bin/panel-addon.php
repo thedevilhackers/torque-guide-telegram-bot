@@ -11,7 +11,7 @@
  *   php bin/panel-addon.php set-login-url URL                             panel address for the add-on's "log in" link
  *
  * What "apply" changes, all recorded in the undo file:
- *   pkg_configuration  module_extra2 / module_extra3 (or module_extra) = the add-on page address
+ *   pkg_configuration  module_extra2 / module_extra3 / module_extra (the free ones) = the add-on page addresses
  *   pkg_module         those menu items get a name, an icon, and a place under Billing / Clients
  *   pkg_group_module   customer groups (and admin groups, to preview) may open them; customers get desktop icons
  */
@@ -28,7 +28,10 @@ const SLOTS = [
     'extra3' => ['config' => 'module_extra3', 'default' => 'index.php/extra3/read'],
     'extra' => ['config' => 'module_extra', 'default' => 'index.php/extra/read'],
 ];
+// In this order, as many as there are free slots. Every page has tabs to all the others, so one slot is enough.
+// Admins who open "Dashboard & support" get the admin dashboard, customers their own home page.
 const ITEMS = [
+    ['tab' => 'home', 'label' => 'Dashboard & support', 'icon' => 'x-fa fa-tachometer', 'parent' => 'Clients'],
     ['tab' => 'topup', 'label' => 'Top up', 'icon' => 'x-fa fa-credit-card', 'parent' => 'Billing'],
     ['tab' => 'security', 'label' => 'Telegram & security', 'icon' => 'x-fa fa-shield', 'parent' => 'Clients'],
 ];
@@ -110,12 +113,8 @@ function plan(\PDO $db, string $addonPath): array
     }
 
     $items = [];
-    if (count($free) === 1) {
-        $items[] = ['tab' => 'topup', 'label' => 'Top up & Telegram', 'icon' => 'x-fa fa-credit-card', 'parent' => 'Billing', 'module' => $free[0]];
-    } else {
-        foreach (ITEMS as $i => $item) {
-            $items[] = $item + ['module' => $free[$i]];
-        }
+    foreach (array_slice(ITEMS, 0, count($free)) as $i => $item) {
+        $items[] = $item + ['module' => $free[$i]];
     }
     foreach ($items as &$item) {
         $current = $modules[$item['module']];

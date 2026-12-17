@@ -1,4 +1,4 @@
-/* Customer-panel add-on: top-up, Connect Telegram and two-step login. */
+/* Panel add-on: top-up, Connect Telegram and two-step login. The other tabs are in panel-app.js. */
 (function () {
     'use strict';
 
@@ -89,6 +89,9 @@
         }
         button.disabled = on;
     }
+
+    // Shared with panel-app.js.
+    window.UCPanel = { cfg: cfg, post: post, say: say, busy: busy };
 
     // ------------------------------------------------------------------ top-up
 

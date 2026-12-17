@@ -1553,17 +1553,19 @@ test('panel add-on installer: menu items, permissions and exact undo', function 
     [$code, $out] = addonCli($db, 'plan --addon-path=/pay/panel/');
     same(0, $code, $out);
     $plan = json_decode($out, true);
-    same(['extra2', 'extra3'], array_column($plan['items'], 'module'));
-    same([7, 1], array_column($plan['items'], 'parent_id'), 'Top up under Billing, Telegram & security under Clients');
+    same(['extra2', 'extra3', 'extra'], array_column($plan['items'], 'module'));
+    same(['home', 'topup', 'security'], array_column($plan['items'], 'tab'));
+    same([1, 7, 1], array_column($plan['items'], 'parent_id'), 'Dashboard under Clients, Top up under Billing, Telegram & security under Clients');
 
     [$code, $out] = addonCli($db, 'apply --addon-path=/pay/panel/ --undo=' . escapeshellarg($undo));
     same(0, $code, $out);
     $pdo = new \PDO('sqlite:' . $db);
     $pdo->setAttribute(\PDO::ATTR_DEFAULT_FETCH_MODE, \PDO::FETCH_ASSOC);
-    same('/pay/panel/?tab=topup', $pdo->query("SELECT config_value FROM pkg_configuration WHERE config_key = 'module_extra2'")->fetchColumn());
-    same('/pay/panel/?tab=security', $pdo->query("SELECT config_value FROM pkg_configuration WHERE config_key = 'module_extra3'")->fetchColumn());
-    same('index.php/extra/read', $pdo->query("SELECT config_value FROM pkg_configuration WHERE config_key = 'module_extra'")->fetchColumn(), 'Extra untouched');
-    same(['text' => 'Top up', 'icon_cls' => 'x-fa fa-credit-card', 'id_module' => 7], $pdo->query('SELECT text, icon_cls, id_module FROM pkg_module WHERE id = 100')->fetch());
+    same('/pay/panel/?tab=home', $pdo->query("SELECT config_value FROM pkg_configuration WHERE config_key = 'module_extra2'")->fetchColumn());
+    same('/pay/panel/?tab=topup', $pdo->query("SELECT config_value FROM pkg_configuration WHERE config_key = 'module_extra3'")->fetchColumn());
+    same('/pay/panel/?tab=security', $pdo->query("SELECT config_value FROM pkg_configuration WHERE config_key = 'module_extra'")->fetchColumn());
+    same(['text' => 'Dashboard & support', 'icon_cls' => 'x-fa fa-tachometer', 'id_module' => 1], $pdo->query('SELECT text, icon_cls, id_module FROM pkg_module WHERE id = 100')->fetch());
+    same(['text' => 'Top up', 'icon_cls' => 'x-fa fa-credit-card', 'id_module' => 7], $pdo->query('SELECT text, icon_cls, id_module FROM pkg_module WHERE id = 101')->fetch());
     foreach ([3, 4] as $group) {
         $row = $pdo->query("SELECT action, show_menu, createShortCut FROM pkg_group_module WHERE id_group = $group AND id_module = 101")->fetch();
         same(['action' => 'r', 'show_menu' => 1, 'createShortCut' => 1], array_map(static function ($v) { return is_numeric($v) ? (int) $v : $v; }, $row), "customer group $group");
@@ -1582,6 +1584,12 @@ test('panel add-on installer: menu items, permissions and exact undo', function 
     $pdo->exec("UPDATE pkg_configuration SET config_value = 'https://crm.example.test/' WHERE config_key = 'module_extra2'");
     $plan = json_decode(addonCli($db, 'plan --addon-path=/pay/panel/')[1], true);
     same(['extra3', 'extra'], array_column($plan['items'], 'module'), 'busy Extra2 skipped');
+    same(['home', 'topup'], array_column($plan['items'], 'tab'), 'the most useful items first');
+    $pdo->exec("UPDATE pkg_configuration SET config_value = 'https://x.example.test/' WHERE config_key = 'module_extra3'");
+    $plan = json_decode(addonCli($db, 'plan --addon-path=/pay/panel/')[1], true);
+    same([['module' => 'extra', 'tab' => 'home', 'label' => 'Dashboard & support']], array_map(static function (array $i): array {
+        return ['module' => $i['module'], 'tab' => $i['tab'], 'label' => $i['label']];
+    }, $plan['items']), 'one free slot: the dashboard, which links to everything');
     $pdo->exec("UPDATE pkg_configuration SET config_value = 'https://x.example.test/' WHERE config_key IN ('module_extra', 'module_extra3')");
     [$code, $out] = addonCli($db, 'plan --addon-path=/pay/panel/');
     check(strpos($out, '"ok": false') !== false && strpos($out, 'already used') !== false, 'no free slot reported');
@@ -2700,6 +2708,376 @@ test('recordings: files are matched by the call id only, in the customer folder 
     same([], $rec->find('100234', ['1764000000.12']), 'other customer folder');
     check(\Gateway\Recordings::isPlainWav($dir . '/alice/alice-4477.1764000000.123.wav'), 'PCM WAV plays on phones');
     check(!\Gateway\Recordings::isPlainWav($dir . '/alice/alice-4477.1764000000.12.gsm'), 'GSM does not');
+    removeTree($dir);
+});
+
+// ------------------------------------------------- panel: support, admin tools
+
+/**
+ * A MagnusBilling-like database with customers of every status, calls, failed calls and a live call.
+ * The fake MagnusBilling API writes its changes into it, like the real one.
+ *
+ * @return array{0:\Gateway\App, 1:FakeServices, 2:\PDO}
+ */
+function adminApp(): array
+{
+    [$app, $fake] = makeApp();
+    $pdo = new \PDO('sqlite::memory:', null, null, [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION, \PDO::ATTR_DEFAULT_FETCH_MODE => \PDO::FETCH_ASSOC]);
+    $pdo->exec("CREATE TABLE pkg_group_user (id INTEGER PRIMARY KEY, name TEXT, id_user_type INTEGER)");
+    $pdo->exec("INSERT INTO pkg_group_user VALUES (1, 'Administrator', 1), (3, 'Client', 3)");
+    $pdo->exec("CREATE TABLE pkg_user (id INTEGER PRIMARY KEY, id_group INTEGER, username TEXT, credit REAL, active INTEGER, firstname TEXT DEFAULT '',
+        lastname TEXT DEFAULT '', email TEXT DEFAULT '', phone TEXT DEFAULT '', creationdate TEXT, lastuse TEXT DEFAULT '0000-00-00 00:00:00',
+        googleAuthenticator_enable INTEGER DEFAULT 0, google_authenticator_key TEXT DEFAULT '')");
+    $old = date('Y-m-d H:i:s', strtotime('-40 days'));
+    $insert = $pdo->prepare('INSERT INTO pkg_user (id, id_group, username, credit, active, firstname, lastname, email, phone, creationdate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    $users = [
+        [1, 1, 'root', 0, 1, 'Admin', '', '', '', $old],
+        [7, 3, 'alice', 12.5, 1, 'Alice', 'Doe', 'alice@example.test', '+15550001', $old],
+        [8, 3, '100234', 0.5, 1, '', '', '', '', $old],
+        [9, 3, 'bob', 3, 0, 'Bob', 'Stone', 'bob@example.test', '', $old],
+        [30, 3, 'newbie', 0, 2, 'New', 'Person', 'new@example.test', '', date('Y-m-d H:i:s')],
+        [31, 3, 'carol', 50, 1, 'Carol', 'King', 'carol@example.test', '', $old],
+    ];
+    $fake->users = [];
+    foreach ($users as $u) {
+        $insert->execute($u);
+        $fake->users[$u[0]] = ['id' => $u[0], 'username' => $u[2], 'credit' => $u[3], 'active' => $u[4], 'firstname' => $u[5], 'lastname' => $u[6], 'mix_monitor_format' => 'gsm'];
+    }
+    $pdo->exec('CREATE TABLE pkg_cdr (id INTEGER PRIMARY KEY AUTOINCREMENT, id_user INTEGER, id_prefix INTEGER, id_trunk INTEGER, src TEXT, uniqueid TEXT,
+        starttime TEXT, sessiontime INTEGER, calledstation TEXT, sessionbill REAL, buycost REAL, terminatecauseid INTEGER DEFAULT 1)');
+    $pdo->exec('CREATE TABLE pkg_cdr_failed (id INTEGER PRIMARY KEY AUTOINCREMENT, id_user INTEGER, id_prefix INTEGER, id_trunk INTEGER, src TEXT,
+        starttime TEXT, calledstation TEXT, terminatecauseid INTEGER, hangupcause INTEGER)');
+    $pdo->exec('CREATE TABLE pkg_prefix (id INTEGER PRIMARY KEY, prefix TEXT, destination TEXT)');
+    $pdo->exec("INSERT INTO pkg_prefix VALUES (1, '447', 'United Kingdom Mobile'), (2, '234', 'Nigeria')");
+    $pdo->exec('CREATE TABLE pkg_trunk (id INTEGER PRIMARY KEY, trunkcode TEXT)');
+    $pdo->exec("INSERT INTO pkg_trunk VALUES (1, 'carrierA')");
+    $pdo->exec('CREATE TABLE pkg_call_online (id INTEGER PRIMARY KEY AUTOINCREMENT, id_user INTEGER)');
+    $pdo->exec('INSERT INTO pkg_call_online (id_user) VALUES (7)');
+    $today = date('Y-m-d');
+    $cdr = $pdo->prepare('INSERT INTO pkg_cdr (id_user, id_prefix, id_trunk, src, uniqueid, starttime, sessiontime, calledstation, sessionbill, buycost) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    $cdr->execute([31, 1, 1, 'carol', '1764000000.9', date('Y-m-d H:i:s', strtotime('-10 days')), 600, '447700900555', 2.0, 1.0]);
+    $cdr->execute([7, 1, 1, 'alice-office', '1764000000.1', $today . ' 00:00:20', 120, '447700900123', 0.25, 0.10]);
+    $cdr->execute([8, 2, 1, '100234', '1764000000.2', $today . ' 00:00:30', 300, '2348031234567', 1.20, 0.80]);
+    $cdr->execute([7, 1, 1, 'alice-office', '1764000000.3', $today . ' 00:00:40', 60, '447700900124', 0.15, 0.05]);
+    $pdo->prepare('INSERT INTO pkg_cdr_failed (id_user, id_prefix, id_trunk, src, starttime, calledstation, terminatecauseid, hangupcause) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        ->execute([7, 1, 1, 'alice-office', $today . ' 00:00:50', '447700900999', 2, 17]);
+    $fake->mirror = $pdo;
+
+    return [$app, $fake, $pdo];
+}
+
+/** A panel login: a customer, or an admin with the given MagnusBilling group permissions. */
+function panelFor(\Gateway\App $app, \PDO $pdo, int $id, string $username, bool $admin = false, array $actions = []): \Gateway\Panel
+{
+    $session = ['logged' => true, 'id_user' => $id, 'username' => $username, ($admin ? 'isAdmin' : 'isClient') => true];
+    if ($actions !== []) {
+        $session['action'] = $actions;
+    }
+
+    return new \Gateway\Panel($app, \Gateway\MagnusSession::fromArray($session, 'sess-' . $id . '-abcdefghijklmnopqrstuvwxyz'), new \Gateway\MagnusDb($app, $pdo));
+}
+
+test('panel support: one conversation in the panel and Telegram, answered from either side', function () {
+    [$app, $fake, $pdo] = adminApp();
+    linkChat($app, $fake, 555, 'alice');
+    $alice = panelFor($app, $pdo, 7, 'alice');
+    $root = panelFor($app, $pdo, 1, 'root', true);
+    throwsUserError(function () use ($alice) { $alice->admin(); }, 'forbidden');
+
+    // The customer writes in the panel: saved, and the admins get it in Telegram with a Reply button.
+    $sent = $alice->supportSend("  Hello,\r\nmy calls to the UK fail  ");
+    same("Hello,\nmy calls to the UK fail", $sent['text']);
+    same('customer', $sent['from']);
+    $toAdmin = messagesTo($fake, '999');
+    $toAdmin = end($toAdmin);
+    check(strpos($toAdmin['text'], 'Support message</b> from the panel · account <code>alice</code>') !== false, 'admins told');
+    same('adm:replyu:alice', $toAdmin['reply_markup']['inline_keyboard'][0][0]['callback_data']);
+    throwsUserError(function () use ($alice) { $alice->supportSend('   '); }, 'invalid_message');
+    throwsUserError(function () use ($alice) { $alice->supportSend(str_repeat('x', 3001)); }, 'invalid_message');
+
+    // Admin inbox: waiting, then read when opened.
+    $inbox = $root->admin()->inbox(true, '');
+    same(1, $inbox['waiting']);
+    same(['alice'], array_column($inbox['threads'], 'thread'));
+    same(1, $inbox['threads'][0]['unread']);
+    $conv = $root->admin()->conversation('alice', '');
+    same('alice', $conv['customer']['username']);
+    same(1, $conv['telegram'], 'linked chat');
+    same(0, $root->admin()->inbox(true, '')['waiting'], 'read when opened');
+    same(1, count($root->admin()->inbox(false, '')['threads']), 'still under All');
+
+    // Answer from the panel: the customer sees it in the panel and in Telegram.
+    $reply = $root->admin()->reply('alice', 'Fixed, please try again');
+    same(1, $reply['telegram']);
+    $toCustomer = messagesTo($fake, '555');
+    $toCustomer = end($toCustomer);
+    same("💬 <b>Support</b>\n\nFixed, please try again", $toCustomer['text']);
+    same('sup', $toCustomer['reply_markup']['inline_keyboard'][0][0]['callback_data'], 'customer can answer in Telegram');
+    same(1, $alice->overview()['support_unread']);
+    $thread = $alice->support();
+    same(['customer', 'support'], array_column($thread['messages'], 'from'));
+    same('root', $thread['messages'][1]['author']);
+    same(0, $alice->overview()['support_unread'], 'read once opened');
+    same(true, $root->admin()->conversation('alice', '')['messages'][0]['read'], 'the customer\'s message counts as answered');
+
+    // Answer from Telegram (Reply button on the panel message).
+    tgTap($app, $fake, 999, 'adm:replyu:alice');
+    $done = tgSay($app, $fake, 999, 'Second answer from Telegram');
+    same('✅ Reply sent (panel and Telegram).', $done['text']);
+    $last = messagesTo($fake, '555');
+    same("💬 <b>Support</b>\n\nSecond answer from Telegram", end($last)['text']);
+
+    // The customer writes in Telegram: it joins the same conversation.
+    tgSay($app, $fake, 555, '/support', 'cust555');
+    tgSay($app, $fake, 555, 'Works now, thanks', 'cust555');
+    $messages = $alice->support()['messages'];
+    same(4, count($messages));
+    same(['customer', 'telegram', 'Works now, thanks'], [$messages[3]['from'], $messages[3]['via'], $messages[3]['text']]);
+    same(1, $root->admin()->inbox(true, '')['waiting'], 'waiting again');
+
+    // A Telegram chat without an account gets its own conversation.
+    tgSay($app, $fake, 777, '/support', 'stranger');
+    tgSay($app, $fake, 777, 'How do I sign up?', 'stranger');
+    $threads = $root->admin()->inbox(true, '')['threads'];
+    same(['tg:777', 'alice'], array_column($threads, 'thread'));
+    same('@stranger', $threads[0]['name']);
+    tgTap($app, $fake, 999, 'adm:reply:777');
+    tgSay($app, $fake, 999, 'Open our website and press Sign up.');
+    $toStranger = messagesTo($fake, '777');
+    same("💬 <b>Support</b>\n\nOpen our website and press Sign up.", end($toStranger)['text']);
+    $conv = $root->admin()->conversation('tg:777', '');
+    same(null, $conv['customer']);
+    same(['customer', 'support'], array_column($conv['messages'], 'from'));
+    $reply = $root->admin()->reply('tg:777', 'Anything else?');
+    same(1, $reply['telegram']);
+    same(['tg:777'], array_column($root->admin()->inbox(false, '777')['threads'], 'thread'), 'search');
+
+    // Bad thread names and unknown customers are refused.
+    throwsUserError(function () use ($root) { $root->admin()->conversation("alice' OR 1=1", ''); }, 'bad_request');
+    throwsUserError(function () use ($root) { $root->admin()->reply('nobody', 'hi'); }, 'not_found');
+
+    // Older messages page by page.
+    $support = $app->support();
+    for ($i = 0; $i < 45; $i++) {
+        $support->add('carol', $i % 2 ? 'out' : 'in', 'message ' . $i, 'panel', 'x');
+    }
+    $page = $root->admin()->conversation('carol', '');
+    same(\Gateway\Support::PAGE, count($page['messages']));
+    same(true, $page['more']);
+    same('message 44', end($page['messages'])['text'], 'newest last');
+    $older = $root->admin()->conversation('carol', $page['messages'][0]['id']);
+    same(['message 0', 'message 4'], [$older['messages'][0]['text'], end($older['messages'])['text']]);
+    same(false, $older['more']);
+});
+
+test('panel messages: announcements, low-balance messages and Telegram sends in the background', function () {
+    [$app, $fake, $pdo] = adminApp();
+    linkChat($app, $fake, 555, 'alice');
+    linkChat($app, $fake, 556, '100234');
+    tgSay($app, $fake, 600, '/start', 'visitor'); // used the bot, no account
+    $root = panelFor($app, $pdo, 1, 'root', true);
+    $alice = panelFor($app, $pdo, 7, 'alice');
+
+    $aud = $root->admin()->audiences();
+    same(['panel' => 3, 'telegram' => 2], $aud['all'], 'active customers, linked chats');
+    same(['panel' => 1, 'telegram' => 1, 'threshold' => 2.0], $aud['low']);
+    check($aud['bot']['telegram'] >= 3, 'everyone who used the bot');
+
+    // All customers: an announcement in the panel and a Telegram message.
+    $result = $root->admin()->send('all', '', "Maintenance tonight\n02:00-03:00 UTC", true, true, 3);
+    same(true, $result['notice']);
+    same(3, $result['panel']);
+    same(['total' => 2, 'sent' => 2, 'failed' => 0, 'waiting' => 0, 'done' => true], $result['progress']);
+    $tg = messagesTo($fake, '555');
+    same("📣 <b>Test Carrier</b>\n\nMaintenance tonight\n02:00-03:00 UTC", end($tg)['text']);
+    $notices = $alice->overview()['notices'];
+    same(1, count($notices));
+    same("Maintenance tonight\n02:00-03:00 UTC", $notices[0]['text']);
+    check($notices[0]['expires'] > time() + 2 * 86400 && $notices[0]['expires'] <= time() + 3 * 86400, '3 days');
+    $alice->closeNotices($notices[0]['id']);
+    same([], $alice->overview()['notices'], 'closed by the customer');
+    same(1, count(panelFor($app, $pdo, 31, 'carol')->overview()['notices']), 'others still see it');
+    $root->admin()->removeNotice($notices[0]['id']);
+    same([], panelFor($app, $pdo, 31, 'carol')->overview()['notices'], 'removed');
+    throwsUserError(function () use ($root, $notices) { $root->admin()->removeNotice($notices[0]['id']); }, 'not_found');
+    throwsUserError(function () use ($root) { $root->admin()->send('all', '', 'x', false, false, 3); }, 'bad_request');
+
+    // Low balance: a message in each one's conversation and Telegram; the inbox is not filled with them.
+    $result = $root->admin()->send('low', '', 'Your balance is low. Top up to keep calling.', true, true, 7);
+    same(1, $result['panel']);
+    same(1, $result['telegram']);
+    $low = panelFor($app, $pdo, 8, '100234');
+    same(1, $low->overview()['support_unread']);
+    same('broadcast', $low->support()['messages'][0]['via']);
+    same([], $root->admin()->inbox(false, '')['threads'], 'no conversation started');
+    same(0, $alice->overview()['support_unread'], 'not alice (12.50)');
+
+    // One customer.
+    $result = $root->admin()->send('user', 'ALICE', 'Your new rates are live.', true, true, 7);
+    same(['panel' => 1, 'telegram' => 1], ['panel' => $result['panel'], 'telegram' => $result['telegram']]);
+    same('Your new rates are live.', $alice->support()['messages'][0]['text']);
+    throwsUserError(function () use ($root) { $root->admin()->send('user', 'ghost', 'hi', true, true, 7); }, 'not_found');
+    throwsUserError(function () use ($root) { $root->admin()->send('everyone', '', 'hi', true, true, 7); }, 'bad_request');
+
+    // Everyone who used the bot, with a chat that blocked it.
+    $fake->blockedChats[] = '600';
+    $result = $root->admin()->send('bot', '', 'Hello from the panel', false, true, 7);
+    check($result['progress']['done'] && $result['progress']['failed'] === 1, 'blocked chat counted as failed');
+    same(1, (int) $app->db()->one('SELECT blocked FROM ' . $app->db()->table('tg_users') . " WHERE chat_id = '600'")['blocked'], 'marked blocked');
+    $recent = $root->admin()->audiences()['recent'];
+    check(strpos($recent[0]['label'], 'Everyone who used the bot: Hello from the panel') === 0, 'listed');
+});
+
+test('panel messages: big Telegram sends go out a few at a time, never twice', function () {
+    [$app, $fake] = makeApp();
+    $outbox = $app->outbox();
+    $chats = array_map('strval', range(1001, 1040));
+    $batch = $outbox->queue(array_merge($chats, ['1001', 'junk']), '📣 <b>Hi</b>', [], 'test', 'root');
+    same(40, $outbox->progress($batch)['total'], 'duplicates and junk dropped');
+    same(15, $outbox->run(15, 10.0, $batch));
+    same(['total' => 40, 'sent' => 15, 'failed' => 0, 'waiting' => 25, 'done' => false], $outbox->progress($batch));
+    // The cron job finishes it.
+    $out = implode("\n", $app->cron()->run());
+    check(strpos($out, 'outbox: 25 queued Telegram messages sent') !== false, $out);
+    same(true, $outbox->progress($batch)['done']);
+    same(0, $outbox->run(50, 5.0), 'nothing left');
+    $sends = array_count_values(array_filter(array_map(static function (array $p): string { return (string) $p['chat_id']; }, telegramCalls($fake, 'sendMessage')),
+        static function (string $chat) use ($chats): bool { return in_array($chat, $chats, true); })); // the cron job also writes to the admins
+    same(40, count($sends));
+    same([1], array_values(array_unique($sends)), 'each chat once');
+    same(1, $outbox->prune(-1), 'old batches pruned');
+});
+
+test('panel admin: dashboard, customer list, activate/block, credit and permissions', function () {
+    [$app, $fake, $pdo] = adminApp();
+    linkChat($app, $fake, 555, 'alice');
+    $root = panelFor($app, $pdo, 1, 'root', true);
+    $admin = $root->admin();
+
+    $d = $admin->dashboard();
+    $u = $d['users'];
+    same([5, 3, 1, 1], [$u['total'], $u['active'], $u['pending'], $u['blocked']], 'customers by status (admins not counted)');
+    same([1, 1, 1, 1, 2], [$u['new_today'], $u['new_week'], $u['low'], $u['linked'], $u['callers_week']]);
+    same(66.0, $u['balance']);
+    same(['newbie'], array_column($d['pending'], 'username'));
+    $today = $d['calls']['periods']['today'];
+    same([3, 480, 1.6, 1], [$today['answered'], $today['seconds'], $today['cost'], $today['failed']]);
+    same(0.65, $today['profit']);
+    same([4, 3.6], [$d['calls']['periods']['month']['answered'], $d['calls']['periods']['month']['cost']]);
+    same(1, $d['calls']['live']);
+    same(['100234', 'alice'], array_column($d['calls']['top'], 'username'), 'biggest spender first');
+    same(14, count($d['calls']['daily']));
+    same(1.6, end($d['calls']['daily'])['cost']);
+    check($d['calls']['countries'][0]['name'] === 'United Kingdom', 'countries');
+    same(['block' => true, 'credit' => true], $d['can']);
+
+    // Customer list with filters, search and status.
+    $all = $admin->customersList('all', '', 0);
+    same(5, $all['total']);
+    same(['carol', 'newbie', 'bob', '100234', 'alice'], array_column($all['customers'], 'username'), 'newest first');
+    same(['pending'], array_column($admin->customersList('pending', '', 0)['customers'], 'status'));
+    same(['bob'], array_column($admin->customersList('blocked', '', 0)['customers'], 'username'));
+    same(['100234'], array_column($admin->customersList('low', '', 0)['customers'], 'username'));
+    same(['alice'], array_column($admin->customersList('linked', '', 0)['customers'], 'username'));
+    same(['newbie'], array_column($admin->customersList('new', '', 0)['customers'], 'username'));
+    same(['carol'], array_column($admin->customersList('all', 'KING', 0)['customers'], 'username'), 'search by name');
+    same(['alice'], array_column($admin->customersList('all', '5550001', 0)['customers'], 'username'), 'search by phone');
+    same([], $admin->customersList('all', '%', 0)['customers'], 'LIKE wildcards are plain text');
+    $alice = $admin->customersList('all', 'alice@', 0)['customers'][0];
+    same(['id' => 7, 'status' => 'active', 'credit' => 12.5, 'telegram' => 1, 'last_call' => ''],
+        ['id' => $alice['id'], 'status' => $alice['status'], 'credit' => $alice['credit'], 'telegram' => $alice['telegram'], 'last_call' => $alice['last_call']]);
+
+    // Activate the pending sign-up, block and unblock.
+    same('active', $admin->setStatus(30, 'active')['status']);
+    same(1, $fake->users[30]['active'], 'through the MagnusBilling API');
+    same('blocked', $admin->setStatus(7, 'blocked')['status']);
+    same('active', $admin->setStatus(7, 'active')['status']);
+    throwsUserError(function () use ($admin) { $admin->setStatus(1, 'blocked'); }, 'not_found'); // admins are not customers
+    throwsUserError(function () use ($admin) { $admin->setStatus(7, 'deleted'); }, 'bad_request');
+    $fake->failMagnusUpdate = true;
+    throwsUserError(function () use ($admin) { $admin->setStatus(31, 'blocked'); }, 'billing_error');
+    $fake->failMagnusUpdate = false;
+
+    // Credit through a MagnusBilling refill.
+    $r = $admin->credit(7, '10', 'Welcome bonus');
+    same(22.5, $r['customer']['credit']);
+    check(strpos(end($fake->refills)['description'], 'Panel admin root: Welcome bonus #adm-') === 0, 'refill note');
+    same(17.5, $admin->credit(7, '-5', '')['customer']['credit']);
+    throwsUserError(function () use ($admin) { $admin->credit(7, 'abc', ''); }, 'invalid_amount');
+
+    // The admin's MagnusBilling group decides what they may change.
+    $viewer = panelFor($app, $pdo, 1, 'root', true, ['user' => 'r', 'refill' => 'r', 'call' => 'r'])->admin();
+    same(['block' => false, 'credit' => false], $viewer->dashboard()['can']);
+    throwsUserError(function () use ($viewer) { $viewer->setStatus(7, 'blocked'); }, 'forbidden');
+    throwsUserError(function () use ($viewer) { $viewer->credit(7, '5', ''); }, 'forbidden');
+    same(5, $viewer->customersList('all', '', 0)['total'], 'but may look');
+    $full = panelFor($app, $pdo, 1, 'root', true, ['user' => 'crud', 'refill' => 'cr'])->admin();
+    same(['block' => true, 'credit' => true], $full->permissions());
+});
+
+test('panel calls: customers see their own calls, admins everyone\'s, with filters and totals', function () {
+    [$app, $fake, $pdo] = adminApp();
+    $alice = panelFor($app, $pdo, 7, 'alice');
+    $page = $alice->calls(false, 0, '');
+    same(['447700900124', '447700900123'], array_column($page['calls'], 'number'), 'own calls, newest first');
+    same(false, $page['detail']);
+    check(!array_key_exists('trunk', $page['calls'][0]) && !array_key_exists('username', $page['calls'][0]), 'no trunk or account names');
+    same('United Kingdom', $page['calls'][0]['country']['name']);
+    same(['447700900123'], array_column($alice->calls(false, 0, '+44 7700 900123')['calls'], 'number'), 'search by number');
+    throwsUserError(function () use ($alice) { $alice->calls(true, 0, ''); }, 'not_allowed');
+    same(null, $alice->recording(2), 'no recordings without detailed records');
+    $app->customers()->setCdrAccess('alice', true, 'test');
+    $failed = $alice->calls(true, 0, '');
+    check(strpos($failed['calls'][0]['status'], 'Busy · cause 17: busy') === 0, 'failure reason');
+    $stats = $alice->callStats();
+    same([2, 180, 0.4, 1], [$stats['periods']['today']['answered'], $stats['periods']['today']['seconds'], $stats['periods']['today']['cost'], $stats['periods']['today']['failed']]);
+    same(null, $stats['periods']['today']['profit'], 'no buy prices for customers');
+    same(1, $stats['live']);
+    same(2, count($stats['recent']));
+
+    $admin = panelFor($app, $pdo, 1, 'root', true)->admin();
+    $all = $admin->calls(false, '', 0, '');
+    same(['alice', '100234', 'alice', 'carol'], array_column($all['calls'], 'username'));
+    same('carrierA', $all['calls'][0]['trunk']);
+    same(0.65, $all['periods']['today']['profit']);
+    same(1, $all['live']);
+    $one = $admin->calls(false, 'alice', 0, '');
+    same(2, count($one['calls']));
+    same(2, $one['periods']['today']['answered']);
+    same(false, $admin->calls(false, 'ghost', 0, '')['found']);
+    $more = $admin->calls(false, '', $all['calls'][1]['id'], '');
+    same(['alice', 'carol'], array_column($more['calls'], 'username'), 'next page');
+    check(!isset($more['periods']), 'totals only on the first page');
+    same(1, count($admin->calls(true, '', 0, '')['calls']));
+
+    $export = iterator_to_array((new \Gateway\CallLog($app, new \Gateway\MagnusDb($app, $pdo)))->export('alice', 30), false);
+    same(['447700900124', '447700900123'], array_column($export, 'number'));
+    same('United Kingdom', $export[0]['country']);
+});
+
+test('panel calls: recordings only for the account they belong to', function () {
+    [$app, , $pdo, $dir] = recordingApp();
+    $pdo->exec('CREATE TABLE pkg_group_user (id INTEGER PRIMARY KEY, name TEXT, id_user_type INTEGER)');
+    $pdo->exec("INSERT INTO pkg_group_user VALUES (1, 'Administrator', 1)");
+    $pdo->exec("ALTER TABLE pkg_user ADD COLUMN active INTEGER DEFAULT 1");
+    $pdo->exec("ALTER TABLE pkg_user ADD COLUMN credit REAL DEFAULT 0");
+    foreach (['firstname', 'lastname', 'email', 'google_authenticator_key'] as $column) {
+        $pdo->exec("ALTER TABLE pkg_user ADD COLUMN {$column} TEXT DEFAULT ''");
+    }
+    $pdo->exec('ALTER TABLE pkg_user ADD COLUMN googleAuthenticator_enable INTEGER DEFAULT 0');
+    $pdo->exec("INSERT INTO pkg_user (id, username) VALUES (1, 'root')");
+    addCdr($pdo, ['id_user' => 7, 'calledstation' => '447700900123', 'sessiontime' => 30, 'sessionbill' => 0.1, 'uniqueid' => '1764000000.12']);
+    addCdr($pdo, ['id_user' => 8, 'calledstation' => '447700900124', 'sessiontime' => 30, 'sessionbill' => 0.1, 'uniqueid' => '1764000000.13']);
+    file_put_contents($dir . '/alice/alice-4477.1764000000.12.wav', 'RIFF');
+    file_put_contents($dir . '/100234/100234-4477.1764000000.13.wav', 'RIFF');
+    $app->customers()->setCdrAccess('alice', true, 'test');
+    $alice = panelFor($app, $pdo, 7, 'alice');
+    $calls = $alice->calls(false, 0, '')['calls'];
+    same([true], array_column($calls, 'recording'));
+    same($dir . '/alice/alice-4477.1764000000.12.wav', $alice->recording($calls[0]['id'])['path']);
+    same(null, $alice->recording($calls[0]['id'] + 1), "another customer's call");
+    $root = panelFor($app, $pdo, 1, 'root', true);
+    same('100234', $root->recording($calls[0]['id'] + 1)['username'], 'admins hear any call');
     removeTree($dir);
 });
 

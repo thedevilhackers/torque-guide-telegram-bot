@@ -12,6 +12,7 @@ namespace Gateway;
  * - fraud guard: spending limits, expensive calls, too many calls at once (app/FraudGuard.php)
  * - daily report to admins at telegram.report_hour
  * - health alerts when MagnusBilling or OxaPay stop answering (and when they are back)
+ * - Telegram messages of panel broadcasts that are still waiting (app/Outbox.php)
  */
 final class Cron
 {
@@ -44,6 +45,14 @@ final class Cron
             },
             'report' => function (): string {
                 return $this->dailyReport();
+            },
+            'outbox' => function (): string {
+                // Telegram messages from panel broadcasts whose page was closed before they were all sent.
+                $outbox = $this->app->outbox();
+                $sent = $outbox->run(2000, 150.0);
+                $pruned = random_int(1, 50) === 1 ? $outbox->prune(30) : 0;
+
+                return $sent . ' queued Telegram messages sent' . ($pruned > 0 ? ', ' . $pruned . ' old batches removed' : '');
             },
         ];
         foreach ($jobs as $name => $job) {

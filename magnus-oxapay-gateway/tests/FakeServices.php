@@ -39,6 +39,8 @@ final class FakeServices
     public $apiAllowSameEmail = false;
     /** @var bool user updates fail (MagnusBilling refuses the save) */
     public $failMagnusUpdate = false;
+    /** @var \PDO|null a MagnusBilling-like database kept in step with saves and refills, as the real API does */
+    public $mirror = null;
     /** @var callable|null called with (user id, offer id) when a user's Offer is changed */
     public $onOfferChange = null;
 
@@ -219,6 +221,9 @@ final class FakeServices
             foreach (['active', 'id_plan', 'id_offer'] as $field) {
                 if (isset($post[$field])) {
                     $this->users[$id][$field] = (int) $post[$field];
+                    if ($this->mirror !== null && $field === 'active') {
+                        $this->mirror->prepare('UPDATE pkg_user SET active = ? WHERE id = ?')->execute([(int) $post[$field], $id]);
+                    }
                 }
             }
             if (isset($post['mix_monitor_format'])) {
@@ -344,6 +349,9 @@ final class FakeServices
             }
             $old = $this->users[$userId]['credit'];
             $this->users[$userId]['credit'] = round($old + (float) $post['credit'], 4);
+            if ($this->mirror !== null) {
+                $this->mirror->prepare('UPDATE pkg_user SET credit = ? WHERE id = ?')->execute([$this->users[$userId]['credit'], $userId]);
+            }
             $refill = [
                 'id' => count($this->refills) + 1,
                 'id_user' => $userId,

@@ -307,6 +307,16 @@ final class App
         return new Recordings($this);
     }
 
+    public function support(): Support
+    {
+        return new Support($this);
+    }
+
+    public function outbox(): Outbox
+    {
+        return new Outbox($this);
+    }
+
     /**
      * Public URL of the public/ folder without a trailing slash.
      */

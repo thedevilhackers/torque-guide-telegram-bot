@@ -169,6 +169,16 @@ trait BotExtras
         }
         $this->clearSession($chatId);
         $linked = $this->app->customers()->linkedUsername($chatId);
+        // Saved in the conversation, so the team sees it in the panel's 💬 Inbox and the customer in the panel's 💬 Support.
+        try {
+            $support = $this->app->support();
+            $kind = isset($message['photo']) ? 'Photo' : (isset($message['document']) ? 'File' : (isset($message['voice']) ? 'Voice message' : 'Attachment'));
+            $body = isset($message['text']) ? (string) $message['text']
+                : '📎 ' . $kind . ' (sent in Telegram)' . (isset($message['caption']) ? "\n" . (string) $message['caption'] : '');
+            $support->add($support->keyForChat($chatId), 'in', $body, 'telegram', $this->actor);
+        } catch (\Throwable $e) {
+            $this->app->log('warning', 'Support message not saved', ['chat' => $chatId, 'error' => $e->getMessage()]);
+        }
         $header = '🆘 <b>Support message</b> from ' . self::e($this->actor) . ($linked !== null ? ' · account <code>' . self::e($linked) . '</code>' : '');
         $buttons = ['reply_markup' => ['inline_keyboard' => [[['text' => '↩️ Reply', 'callback_data' => 'adm:reply:' . $chatId]]]]];
         foreach ((array) $this->app->config['telegram']['admin_chat_ids'] as $admin) {
@@ -509,6 +519,12 @@ trait BotExtras
             case 'reply':
                 $this->setSession($chatId, 'adm_reply', ['chat' => $arg]);
                 $this->say($chatId, '↩️ Type your reply.', $this->cancelKeyboard());
+                return true;
+            case 'replyu':
+                // A customer wrote in the panel's 💬 Support.
+                $this->setSession($chatId, 'adm_reply', ['thread' => Support::key($arg)]);
+                $this->say($chatId, '↩️ Type your reply to <code>' . self::e($arg) . '</code>. They see it in the panel'
+                    . ($this->app->customers()->chatsForUsername($arg) !== [] ? ' and in Telegram' : '') . '.', $this->cancelKeyboard());
                 return true;
             case 'banks':
                 $this->sendBankList($chatId);
@@ -1036,12 +1052,12 @@ trait BotExtras
         $data = $session['data'];
         switch ($session['state']) {
             case 'adm_reply':
+                $support = $this->app->support();
+                $thread = isset($data['thread']) ? (string) $data['thread'] : $support->keyForChat((string) $data['chat']);
+                $sent = $support->reply($thread, $text, $this->actor, 'telegram'); // checks the text before the session is cleared
                 $this->clearSession($chatId);
-                $target = (string) $data['chat'];
-                $this->say($target, "💬 <b>Support</b>\n\n" . self::e($text), ['reply_markup' => ['inline_keyboard' => [[['text' => '↩️ Reply', 'callback_data' => 'sup']]]]]);
-                $this->say($chatId, '✅ Reply sent.');
+                $this->say($chatId, '✅ Reply sent' . (Support::isChatKey($thread) ? '' : ' (panel' . ($sent['telegram'] > 0 ? ' and Telegram' : '') . ')') . '.');
                 $this->notifyOtherAdmins($chatId, '💬 ' . self::e($this->actor) . ' replied to a support message.');
-                $this->app->log('info', 'Support reply sent', ['to' => $target, 'admin' => $this->actor]);
                 return true;
             case 'adm_promo_code':
             case 'adm_promo_percent':

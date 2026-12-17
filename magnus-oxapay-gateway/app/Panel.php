@@ -18,7 +18,7 @@ final class Panel
     /** @var App */
     private $app;
 
-    /** @var array{id_user:int, username:string, is_client:bool, is_admin:bool, session_id:string} */
+    /** @var array{id_user:int, username:string, is_client:bool, is_admin:bool, session_id:string, actions?:array<string,string>} */
     private $session;
 
     /** @var MagnusDb */
@@ -28,7 +28,7 @@ final class Panel
     private $user;
 
     /**
-     * @param array{id_user:int, username:string, is_client:bool, is_admin:bool, session_id:string} $session
+     * @param array{id_user:int, username:string, is_client:bool, is_admin:bool, session_id:string, actions?:array<string,string>} $session
      */
     public function __construct(App $app, array $session, ?MagnusDb $magnus = null)
     {
@@ -66,6 +66,18 @@ final class Panel
     public function isAdmin(): bool
     {
         return $this->session['is_admin'];
+    }
+
+    /**
+     * The admin tools (dashboard, customers, inbox, messages, all calls). Only for MagnusBilling admins.
+     */
+    public function admin(): AdminPanel
+    {
+        if (!$this->isAdmin()) {
+            throw new UserError('forbidden', 'Only admins can open this.', 403);
+        }
+
+        return new AdminPanel($this->app, $this->magnus, $this->username(), (array) ($this->session['actions'] ?? []));
     }
 
     /**
@@ -115,7 +127,126 @@ final class Panel
             'two_step' => $this->twoStepOn(),
             'referral' => $this->referral((string) $user['username']),
             'bundles' => $this->bundles((int) $user['id']),
+            'support_unread' => $this->app->support()->unread(Support::key((string) $user['username']), 'out'),
+            'notices' => $this->app->support()->notices((string) $user['username']),
+            'cdr' => $this->app->customers()->cdrAccess((string) $user['username']),
         ];
+    }
+
+    // ------------------------------------------------------------------ calls
+
+    /**
+     * The customer's call totals (today, 7 and 30 days), the last 14 days and the latest calls, for 🏠 Home and 📞 Calls.
+     *
+     * @return array<string,mixed>
+     */
+    public function callStats(): array
+    {
+        $log = new CallLog($this->app, $this->magnus);
+        $username = $this->username();
+
+        return [
+            'periods' => $log->periods($username),
+            'daily' => $log->daily(14, $username),
+            'live' => $log->liveCount($username),
+            'recent' => $this->calls(false, 0, '', 5)['calls'],
+        ];
+    }
+
+    /**
+     * The customer's own calls. Calls that did not connect and recordings only when an admin turned on
+     * detailed call records for the account (the same switch as in the bot).
+     *
+     * @return array{calls:list<array<string,mixed>>, more:bool, detail:bool}
+     */
+    public function calls(bool $failed, int $before, string $number, int $limit = 25): array
+    {
+        $username = $this->username();
+        $detail = $this->app->customers()->cdrAccess($username);
+        if ($failed && !$detail) {
+            throw new UserError('not_allowed', 'Details of calls that did not connect are not turned on for your account. Ask support if you need them.', 403);
+        }
+        $page = (new CallLog($this->app, $this->magnus))->recent($failed, $username, max(0, $before), $limit, $number);
+        $recordings = $detail && !$failed ? $this->app->recordings()->find($page['username'], array_column($page['calls'], 'uniqueid')) : [];
+        $calls = [];
+        foreach ($page['calls'] as $call) {
+            $row = [
+                'id' => $call['id'],
+                'time' => $call['time'],
+                'sip' => $call['sip'],
+                'number' => $call['number'],
+                'country' => $call['country'],
+                'destination' => $call['destination'],
+                'seconds' => $call['seconds'],
+                'cost' => $call['cost'],
+                'recording' => isset($recordings[$call['uniqueid']]),
+            ];
+            if ($failed) {
+                $row['status'] = $call['status'];
+            }
+            $calls[] = $row;
+        }
+
+        return ['calls' => $calls, 'more' => $page['more'], 'detail' => $detail];
+    }
+
+    /**
+     * The recording of one answered call, if this person may hear it: admins any call, customers their own
+     * calls when detailed call records are on.
+     *
+     * @return array{path:string, username:string}|null
+     */
+    public function recording(int $callId): ?array
+    {
+        $log = new CallLog($this->app, $this->magnus);
+        if ($this->isAdmin()) {
+            $this->account();
+            $call = $log->answered($callId);
+        } else {
+            $username = $this->username();
+            if (!$this->app->customers()->cdrAccess($username)) {
+                return null;
+            }
+            $call = $log->answered($callId, $username);
+        }
+        if ($call === null || $call['uniqueid'] === '' || $call['username'] === '') {
+            return null;
+        }
+        $found = $this->app->recordings()->find((string) $call['username'], [$call['uniqueid']]);
+
+        return isset($found[$call['uniqueid']]) ? ['path' => $found[$call['uniqueid']], 'username' => (string) $call['username']] : null;
+    }
+
+    // ---------------------------------------------------------------- support
+
+    /**
+     * The customer's conversation with the team, oldest first; opening it marks the team's answers as read.
+     *
+     * @return array{messages:list<array<string,mixed>>, more:bool, telegram:int}
+     */
+    public function support(string $before = ''): array
+    {
+        $key = Support::key($this->username());
+        $support = $this->app->support();
+        $page = $support->thread($key, $before);
+        if ($before === '') {
+            $support->markRead($key, 'out');
+        }
+
+        return $page + ['telegram' => count($support->chats($key))];
+    }
+
+    /**
+     * @return array<string,mixed> the saved message
+     */
+    public function supportSend(string $text): array
+    {
+        return $this->app->support()->fromCustomer($this->username(), $text);
+    }
+
+    public function closeNotices(string $id): void
+    {
+        $this->app->support()->closeNotices($this->username(), $id);
     }
 
     /**

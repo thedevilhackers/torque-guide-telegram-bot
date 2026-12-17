@@ -51,16 +51,22 @@ final class CallLog
      * @param bool   $failed   failed calls (pkg_cdr_failed) instead of answered ones (pkg_cdr)
      * @param string $username only this customer's calls ('' for everyone)
      * @param int    $before   only calls older than this record id (the next page; 0 for the newest)
+     * @param string $number   only calls to numbers containing these digits ('' for all)
      * @return array{found:bool, username:string, calls:list<array<string,mixed>>, more:bool}
      *         found is false when $username is not a customer. Each call: id, time, username, sip, number,
      *         country (Countries::lookup or null), destination, seconds, cost, trunk, uniqueid (for the recording),
      *         status (failed calls only)
      */
-    public function recent(bool $failed, string $username = '', int $before = 0, int $limit = self::PAGE): array
+    public function recent(bool $failed, string $username = '', int $before = 0, int $limit = self::PAGE, string $number = ''): array
     {
         $pdo = $this->magnus->pdo();
         $where = [];
         $params = [];
+        $number = (string) preg_replace('/\D/', '', $number);
+        if ($number !== '') {
+            $where[] = 'calledstation LIKE ?';
+            $params[] = '%' . substr($number, 0, 20) . '%';
+        }
         $username = trim($username);
         if ($username !== '') {
             $user = $this->userId($pdo, $username);
@@ -238,6 +244,182 @@ final class CallLog
         return ['date' => $date, 'capped' => $capped, 'countries' => array_values($countries)];
     }
 
+    /**
+     * Totals for today, the last 7 days and the last 30 days (by the database clock).
+     *
+     * @param bool $profit also the profit (sessionbill - buycost), for admins
+     * @return array{today:array<string,mixed>, week:array<string,mixed>, month:array<string,mixed>}
+     *         each: answered, seconds, cost, failed, profit (null unless asked for and known)
+     */
+    public function periods(string $username = '', bool $profit = false): array
+    {
+        $pdo = $this->magnus->pdo();
+        $today = $this->todayDate($pdo);
+        $userId = null;
+        if (trim($username) !== '') {
+            $user = $this->userId($pdo, $username);
+            $userId = $user === null ? -1 : $user[0];
+        }
+        $out = [];
+        foreach (['today' => 0, 'week' => 6, 'month' => 29] as $name => $days) {
+            $from = date('Y-m-d', (int) strtotime($today . ' -' . $days . ' days')) . ' 00:00:00';
+            $out[$name] = $this->totals($pdo, $from, $userId, $profit);
+        }
+
+        return $out;
+    }
+
+    /**
+     * @return array{answered:int, seconds:int, cost:float, failed:int, profit:float|null}
+     */
+    private function totals(\PDO $pdo, string $from, ?int $userId, bool $profit): array
+    {
+        $where = ' WHERE starttime >= ?' . ($userId !== null ? ' AND id_user = ?' : '');
+        $params = $userId !== null ? [$from, $userId] : [$from];
+        $stmt = $pdo->prepare('SELECT COUNT(*) AS n, COALESCE(SUM(sessiontime), 0) AS secs, COALESCE(SUM(sessionbill), 0) AS cost FROM pkg_cdr' . $where);
+        $stmt->execute($params);
+        $row = $stmt->fetch();
+        $out = ['answered' => (int) $row['n'], 'seconds' => (int) $row['secs'], 'cost' => round((float) $row['cost'], 4), 'failed' => 0, 'profit' => null];
+        try {
+            $stmt = $pdo->prepare('SELECT COUNT(*) FROM pkg_cdr_failed' . $where);
+            $stmt->execute($params);
+            $out['failed'] = (int) $stmt->fetchColumn();
+        } catch (\Throwable $e) {
+        }
+        if ($profit) {
+            try {
+                $stmt = $pdo->prepare('SELECT COALESCE(SUM(sessionbill), 0) - COALESCE(SUM(buycost), 0) FROM pkg_cdr' . $where);
+                $stmt->execute($params);
+                $out['profit'] = round((float) $stmt->fetchColumn(), 4);
+            } catch (\Throwable $e) {
+                // no buycost column
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Answered calls per day for the last $days days, oldest first (days with no calls included).
+     *
+     * @return list<array{date:string, answered:int, seconds:int, cost:float}>
+     */
+    public function daily(int $days = 14, string $username = ''): array
+    {
+        $pdo = $this->magnus->pdo();
+        $days = max(1, min(62, $days));
+        $today = $this->todayDate($pdo);
+        $from = date('Y-m-d', (int) strtotime($today . ' -' . ($days - 1) . ' days'));
+        $where = ' WHERE starttime >= ?';
+        $params = [$from . ' 00:00:00'];
+        if (trim($username) !== '') {
+            $user = $this->userId($pdo, $username);
+            $where .= ' AND id_user = ?';
+            $params[] = $user === null ? -1 : $user[0];
+        }
+        $stmt = $pdo->prepare('SELECT DATE(starttime) AS d, COUNT(*) AS n, COALESCE(SUM(sessiontime), 0) AS secs, COALESCE(SUM(sessionbill), 0) AS cost
+            FROM pkg_cdr' . $where . ' GROUP BY DATE(starttime)');
+        $stmt->execute($params);
+        $byDate = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $byDate[substr((string) $row['d'], 0, 10)] = $row;
+        }
+        $out = [];
+        for ($i = $days - 1; $i >= 0; $i--) {
+            $date = date('Y-m-d', (int) strtotime($today . ' -' . $i . ' days'));
+            $row = $byDate[$date] ?? null;
+            $out[] = ['date' => $date, 'answered' => (int) ($row['n'] ?? 0), 'seconds' => (int) ($row['secs'] ?? 0), 'cost' => round((float) ($row['cost'] ?? 0), 4)];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Customers who spent the most today.
+     *
+     * @return list<array{username:string, answered:int, seconds:int, cost:float}>
+     */
+    public function topCustomersToday(int $limit = 5): array
+    {
+        $pdo = $this->magnus->pdo();
+        $stmt = $pdo->prepare('SELECT id_user, COUNT(*) AS n, COALESCE(SUM(sessiontime), 0) AS secs, COALESCE(SUM(sessionbill), 0) AS cost
+            FROM pkg_cdr WHERE starttime >= ? GROUP BY id_user ORDER BY cost DESC, n DESC LIMIT ' . max(1, min(20, $limit)));
+        $stmt->execute([$this->todayDate($pdo) . ' 00:00:00']);
+        $rows = $stmt->fetchAll();
+        $names = $this->names($pdo, 'SELECT id, username AS name FROM pkg_user', array_column($rows, 'id_user'));
+
+        return array_map(static function (array $row) use ($names): array {
+            return ['username' => $names[(int) $row['id_user']] ?? ('#' . (int) $row['id_user']), 'answered' => (int) $row['n'],
+                'seconds' => (int) $row['secs'], 'cost' => round((float) $row['cost'], 4)];
+        }, $rows);
+    }
+
+    /** Calls going on now (pkg_call_online), or null when the table is not there. */
+    public function liveCount(string $username = ''): ?int
+    {
+        $pdo = $this->magnus->pdo();
+        try {
+            if (trim($username) !== '') {
+                $user = $this->userId($pdo, $username);
+                $stmt = $pdo->prepare('SELECT COUNT(*) FROM pkg_call_online WHERE id_user = ?');
+                $stmt->execute([$user === null ? -1 : $user[0]]);
+
+                return (int) $stmt->fetchColumn();
+            }
+
+            return (int) $pdo->query('SELECT COUNT(*) FROM pkg_call_online')->fetchColumn();
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
+     * Answered calls of the last $days days for a CSV download, newest first.
+     *
+     * @return \Generator<array<string,mixed>> as in recent()
+     */
+    public function export(string $username, int $days = 30, int $max = 20000): \Generator
+    {
+        $pdo = $this->magnus->pdo();
+        $from = date('Y-m-d', (int) strtotime($this->todayDate($pdo) . ' -' . max(0, min(92, $days) - 1) . ' days')) . ' 00:00:00';
+        $where = ' WHERE starttime >= ?';
+        $params = [$from];
+        if (trim($username) !== '') {
+            $user = $this->userId($pdo, $username);
+            if ($user === null) {
+                return;
+            }
+            $where .= ' AND id_user = ?';
+            $params[] = $user[0];
+        }
+        $stmt = $pdo->prepare('SELECT * FROM pkg_cdr' . $where . ' ORDER BY id DESC LIMIT ' . max(1, min(100000, $max)));
+        $stmt->execute($params);
+        $users = [];
+        $destinations = [];
+        foreach ($stmt as $row) {
+            $idUser = (int) ($row['id_user'] ?? 0);
+            $idPrefix = (int) ($row['id_prefix'] ?? 0);
+            if (!isset($users[$idUser])) {
+                $users[$idUser] = $this->names($pdo, 'SELECT id, username AS name FROM pkg_user', [$idUser])[$idUser] ?? ('#' . $idUser);
+            }
+            if ($idPrefix > 0 && !isset($destinations[$idPrefix]) && count($destinations) < 5000) {
+                $destinations[$idPrefix] = $this->names($pdo, 'SELECT id, destination AS name FROM pkg_prefix', [$idPrefix])[$idPrefix] ?? '';
+            }
+            $number = (string) ($row['calledstation'] ?? '');
+            $country = Countries::lookup($number);
+            yield [
+                'time' => (string) ($row['starttime'] ?? ''),
+                'username' => $users[$idUser],
+                'sip' => trim((string) ($row['src'] ?? '')),
+                'number' => $number,
+                'country' => (string) ($country['name'] ?? ''),
+                'destination' => trim($destinations[$idPrefix] ?? ''),
+                'seconds' => (int) ($row['sessiontime'] ?? 0),
+                'cost' => (float) ($row['sessionbill'] ?? 0),
+            ];
+        }
+    }
+
     /** "Busy · cause 17: busy" from the dial status and the Q.850 hangup cause. */
     public static function failure(int $status, int $cause): string
     {
@@ -285,6 +467,12 @@ final class CallLog
         } catch (\Throwable $e) {
             return [];
         }
+    }
+
+    /** Today's date (Y-m-d) by the database clock, like the call records. */
+    public function date(): string
+    {
+        return $this->todayDate($this->magnus->pdo());
     }
 
     /** Today's date by the database clock (the call records use it), or this server's clock. */

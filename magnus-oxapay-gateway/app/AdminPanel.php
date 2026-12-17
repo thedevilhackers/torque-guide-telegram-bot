@@ -1,0 +1,615 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Gateway;
+
+/**
+ * The admin side of the panel add-on, for MagnusBilling admins (user type 1) logged in to the panel:
+ *
+ *   📊 Dashboard   customers by status, sign-ups, calls, minutes, revenue, top-ups, support waiting
+ *   👥 Customers   search and filter, activate pending accounts, block/unblock, add or remove credit
+ *   💬 Inbox       support conversations from the panel and Telegram, answered from here
+ *   📣 Send        a message to one customer, all customers (panel announcement and/or Telegram),
+ *                  customers with low balance, or everyone who used the bot
+ *   📞 Calls       every customer's calls with filters, failure reasons and totals
+ *
+ * Changes respect the admin's MagnusBilling group: blocking needs "update" on Users, credit needs "create" on Refills.
+ * Reads come straight from the MagnusBilling database; changes go through the MagnusBilling API.
+ */
+final class AdminPanel
+{
+    public const PAGE = 25;
+
+    private const STATUS = [1 => 'active', 2 => 'pending', 0 => 'blocked'];
+
+    /** @var App */
+    private $app;
+
+    /** @var MagnusDb */
+    private $magnus;
+
+    /** @var string */
+    private $admin;
+
+    /** @var array<string,string> */
+    private $actions;
+
+    /** @var array<string,int>|null lower-case username => linked Telegram chats */
+    private $linked;
+
+    /**
+     * @param array<string,string> $actions MagnusBilling permissions of the admin's group (MagnusSession actions)
+     */
+    public function __construct(App $app, MagnusDb $magnus, string $admin, array $actions)
+    {
+        $this->app = $app;
+        $this->magnus = $magnus;
+        $this->admin = $admin;
+        $this->actions = $actions;
+    }
+
+    /**
+     * Whether the admin's MagnusBilling group allows $letter (c r u d) on $module.
+     * A panel that keeps no permissions in the session counts as allowed: only admins get here at all.
+     */
+    public function can(string $module, string $letter): bool
+    {
+        if ($this->actions === []) {
+            return true;
+        }
+
+        return strpos((string) ($this->actions[$module] ?? ''), $letter) !== false;
+    }
+
+    private function need(string $module, string $letter, string $what): void
+    {
+        if (!$this->can($module, $letter)) {
+            throw new UserError('forbidden', 'Your admin group in MagnusBilling may not ' . $what . '.', 403);
+        }
+    }
+
+    /** @return array{block:bool, credit:bool} what the page may offer */
+    public function permissions(): array
+    {
+        return ['block' => $this->can('user', 'u'), 'credit' => $this->can('refill', 'c')];
+    }
+
+    // -------------------------------------------------------------- dashboard
+
+    /**
+     * @return array<string,mixed>
+     */
+    public function dashboard(): array
+    {
+        $pdo = $this->magnus->pdo();
+        $log = new CallLog($this->app, $this->magnus);
+        $today = $log->date();
+        $weekAgo = date('Y-m-d', (int) strtotime($today . ' -6 days')) . ' 00:00:00';
+
+        $users = ['total' => 0, 'active' => 0, 'pending' => 0, 'blocked' => 0, 'balance' => 0.0];
+        foreach ($this->rows('SELECT u.active, COUNT(*) AS n, COALESCE(SUM(u.credit), 0) AS credit' . $this->customers() . ' GROUP BY u.active') as $row) {
+            $status = self::STATUS[(int) $row['active']] ?? 'blocked';
+            $users[$status] += (int) $row['n'];
+            $users['total'] += (int) $row['n'];
+            $users['balance'] += (float) $row['credit'];
+        }
+        $users['balance'] = round($users['balance'], 2);
+        $users['new_today'] = (int) $this->value('SELECT COUNT(*)' . $this->customers() . ' AND u.creationdate >= ?', [$today . ' 00:00:00']);
+        $users['new_week'] = (int) $this->value('SELECT COUNT(*)' . $this->customers() . ' AND u.creationdate >= ?', [$weekAgo]);
+        $threshold = $this->lowThreshold();
+        $users['low'] = (int) $this->value('SELECT COUNT(*)' . $this->customers() . ' AND u.active = 1 AND u.credit < ?', [$threshold]);
+        $users['low_threshold'] = $threshold;
+        $users['linked'] = count($this->app->customers()->linkedAccounts());
+        try {
+            $stmt = $pdo->prepare('SELECT COUNT(DISTINCT id_user) FROM pkg_cdr WHERE starttime >= ?');
+            $stmt->execute([$weekAgo]);
+            $users['callers_week'] = (int) $stmt->fetchColumn();
+        } catch (\Throwable $e) {
+            $users['callers_week'] = null;
+        }
+
+        $pending = array_map([$this, 'customerRow'], $this->rows('SELECT u.*' . $this->customers() . ' AND u.active = 2 ORDER BY u.id DESC LIMIT 5'));
+
+        $calls = null;
+        try {
+            $countries = $log->countriesToday();
+            $calls = [
+                'periods' => $log->periods('', true),
+                'daily' => $log->daily(14),
+                'live' => $log->liveCount(),
+                'top' => $log->topCustomersToday(5),
+                'countries' => array_slice($countries['countries'], 0, 6),
+            ];
+        } catch (\Throwable $e) {
+            $this->app->log('warning', 'Admin dashboard: call records unavailable', ['error' => $e->getMessage()]);
+        }
+
+        $payments = $this->app->payments();
+        $db = $this->app->db();
+        $start = (int) strtotime('today');
+        $topToday = $payments->totalsBetween($start, time() + 1);
+        $topWeek = $payments->totalsSince($start - 6 * 86400);
+        $attention = (int) ($db->one('SELECT COUNT(*) AS c FROM ' . $db->table('orders')
+            . " WHERE status IN ('credit_failed', 'review', 'underpaid', 'crediting')")['c'] ?? 0);
+
+        return [
+            'date' => $today,
+            'users' => $users,
+            'pending' => $pending,
+            'calls' => $calls,
+            'topups' => [
+                'today' => ['count' => (int) $topToday['count'], 'amount' => $payments->money($topToday['amount'])],
+                'week' => ['count' => (int) $topWeek['count'], 'amount' => $payments->money($topWeek['amount'])],
+                'attention' => $attention,
+            ],
+            'support' => ['waiting' => $this->app->support()->waiting()],
+            'telegram' => $this->app->telegramEnabled(),
+            'can' => $this->permissions(),
+        ];
+    }
+
+    // -------------------------------------------------------------- customers
+
+    /**
+     * @param string $filter all, active, pending, blocked, low, linked or new
+     * @return array{customers:list<array<string,mixed>>, total:int, page:int, more:bool, low_threshold:float, can:array{block:bool,credit:bool}}
+     */
+    public function customersList(string $filter, string $search, int $page): array
+    {
+        $where = '';
+        $params = [];
+        switch ($filter) {
+            case 'active':
+                $where = ' AND u.active = 1';
+                break;
+            case 'pending':
+                $where = ' AND u.active = 2';
+                break;
+            case 'blocked':
+                $where = ' AND (u.active = 0 OR u.active IS NULL)';
+                break;
+            case 'low':
+                $where = ' AND u.active = 1 AND u.credit < ?';
+                $params[] = $this->lowThreshold();
+                break;
+            case 'new':
+                $where = ' AND u.creationdate >= ?';
+                $params[] = date('Y-m-d', (int) strtotime((new CallLog($this->app, $this->magnus))->date() . ' -6 days')) . ' 00:00:00';
+                break;
+            case 'linked':
+                $linked = array_slice(array_keys($this->app->customers()->linkedAccounts()), 0, 2000);
+                if ($linked === []) {
+                    return ['customers' => [], 'total' => 0, 'page' => 0, 'more' => false, 'low_threshold' => $this->lowThreshold(), 'can' => $this->permissions()];
+                }
+                $where = ' AND LOWER(u.username) IN (' . implode(',', array_fill(0, count($linked), '?')) . ')';
+                $params = array_merge($params, $linked);
+                break;
+        }
+        $search = trim($search);
+        if ($search !== '') {
+            $like = Support::like(substr($search, 0, 60));
+            $where .= " AND (u.username LIKE ? ESCAPE '!' OR u.firstname LIKE ? ESCAPE '!' OR u.lastname LIKE ? ESCAPE '!'"
+                . " OR u.email LIKE ? ESCAPE '!' OR u.phone LIKE ? ESCAPE '!')";
+            array_push($params, $like, $like, $like, $like, $like);
+        }
+        $page = max(0, min(10000, $page));
+        $total = (int) $this->value('SELECT COUNT(*)' . $this->customers() . $where, $params);
+        $rows = $this->rows('SELECT u.*' . $this->customers() . $where . ' ORDER BY u.id DESC LIMIT ' . (self::PAGE + 1) . ' OFFSET ' . ($page * self::PAGE), $params);
+
+        return [
+            'customers' => array_map([$this, 'customerRow'], array_slice($rows, 0, self::PAGE)),
+            'total' => $total,
+            'page' => $page,
+            'more' => count($rows) > self::PAGE,
+            'low_threshold' => $this->lowThreshold(),
+            'can' => $this->permissions(),
+        ];
+    }
+
+    /**
+     * Activates a pending account, or blocks / unblocks one.
+     *
+     * @param string $status active or blocked
+     * @return array<string,mixed> the customer after the change
+     */
+    public function setStatus(int $id, string $status): array
+    {
+        $this->need('user', 'u', 'change customer accounts');
+        if (!in_array($status, ['active', 'blocked'], true)) {
+            throw new UserError('bad_request', 'Unknown status.');
+        }
+        $before = $this->customer($id);
+        $value = $status === 'active' ? 1 : 0;
+        try {
+            $this->app->magnus()->updateRecord('user', $id, ['active' => $value]);
+        } catch (\Throwable $e) {
+            $this->app->log('error', 'Panel admin could not change an account', ['user' => $before['username'], 'error' => $e->getMessage()]);
+            throw new UserError('billing_error', 'MagnusBilling did not accept the change: ' . $e->getMessage(), 502);
+        }
+        $after = $this->customer($id);
+        if (($status === 'active') !== ($after['status'] === 'active')) {
+            throw new UserError('not_confirmed', 'MagnusBilling did not save the change. Please check the account in MagnusBilling.', 502);
+        }
+        $this->app->log('info', 'Panel admin ' . ($status === 'active' ? ($before['status'] === 'pending' ? 'activated' : 'unblocked') : 'blocked') . ' an account',
+            ['user' => $after['username'], 'admin' => $this->admin]);
+        if ($before['status'] === 'pending' && $status === 'active' && $this->app->telegramEnabled()) {
+            $url = $this->app->panelLoginUrl();
+            foreach ($this->app->customers()->chatsForUsername($after['username']) as $chat) {
+                try {
+                    $this->app->telegram()->sendMessage($chat, '✅ Your account <code>' . Web::e($after['username']) . '</code> is active. You can log in'
+                        . ($url !== '' ? ' at ' . Web::e($url) : ' to the panel') . ' now.');
+                } catch (\Throwable $e) {
+                }
+            }
+        }
+
+        return $after;
+    }
+
+    /**
+     * Adds (positive) or removes (negative) credit through a MagnusBilling refill.
+     *
+     * @return array{customer:array<string,mixed>, slow:bool}
+     */
+    public function credit(int $id, string $amount, string $note): array
+    {
+        $this->need('refill', 'c', 'add credit');
+        $customer = $this->customer($id);
+        if (!$this->app->db()->rateLimit('panel_credit:' . strtolower($this->admin), 30, 600)) {
+            throw new UserError('rate_limited', 'Too many credit changes. Please wait a few minutes.', 429);
+        }
+        $result = $this->app->adminTools()->adjustCredit(['id' => $id, 'username' => $customer['username']], $amount, $note, $this->admin, 'Panel admin');
+
+        return ['customer' => $this->customer($id), 'slow' => $result['slow']];
+    }
+
+    /**
+     * One customer (user type 3) by id.
+     *
+     * @return array<string,mixed>
+     */
+    public function customer(int $id): array
+    {
+        $rows = $this->rows('SELECT u.*' . $this->customers() . ' AND u.id = ?', [$id]);
+        if ($rows === []) {
+            throw new UserError('not_found', 'Customer not found.', 404);
+        }
+
+        return $this->customerRow($rows[0]);
+    }
+
+    /**
+     * @return array<string,mixed>|null
+     */
+    public function customerByUsername(string $username): ?array
+    {
+        $rows = $this->rows('SELECT u.*' . $this->customers() . ' AND LOWER(u.username) = LOWER(?)', [trim($username)]);
+
+        return $rows === [] ? null : $this->customerRow($rows[0]);
+    }
+
+    // ------------------------------------------------------------------ inbox
+
+    /**
+     * @return array{threads:list<array<string,mixed>>, waiting:int}
+     */
+    public function inbox(bool $waiting, string $search): array
+    {
+        $support = $this->app->support();
+
+        return ['threads' => $support->threads($waiting, $search, 50), 'waiting' => $support->waiting()];
+    }
+
+    /**
+     * One conversation, marked as read, with the customer's account when there is one.
+     *
+     * @return array<string,mixed>
+     */
+    public function conversation(string $thread, string $before): array
+    {
+        $thread = $this->checkThread($thread);
+        $support = $this->app->support();
+        $page = $support->thread($thread, $before);
+        if ($before === '') {
+            $support->markRead($thread, 'in');
+        }
+        $customer = Support::isChatKey($thread) ? null : $this->customerByUsername($thread);
+
+        return $page + [
+            'thread' => $thread,
+            'customer' => $customer,
+            'telegram' => count($support->chats($thread)),
+        ];
+    }
+
+    /**
+     * @return array{message:array<string,mixed>, telegram:int}
+     */
+    public function reply(string $thread, string $text): array
+    {
+        $thread = $this->checkThread($thread);
+        if (!$this->app->db()->rateLimit('panel_reply:' . strtolower($this->admin), 60, 600)) {
+            throw new UserError('rate_limited', 'Too many messages. Please wait a few minutes.', 429);
+        }
+        if (!Support::isChatKey($thread) && $this->customerByUsername($thread) === null) {
+            throw new UserError('not_found', 'Customer not found.', 404);
+        }
+
+        return $this->app->support()->reply($thread, $text, $this->admin, 'panel');
+    }
+
+    private function checkThread(string $thread): string
+    {
+        $thread = strtolower(trim($thread));
+        if (!preg_match('/^(tg:-?\d{1,20}|[a-z0-9][a-z0-9_.@+-]{0,99})$/', $thread)) {
+            throw new UserError('bad_request', 'Unknown conversation.');
+        }
+
+        return $thread;
+    }
+
+    // ------------------------------------------------------------- broadcast
+
+    /**
+     * Who each kind of message would reach.
+     *
+     * @return array<string,mixed>
+     */
+    public function audiences(): array
+    {
+        $customers = $this->app->customers();
+        $linked = $customers->linkedAccounts();
+        $threshold = $this->lowThreshold();
+        $low = $this->lowBalanceUsernames();
+        $lowChats = 0;
+        foreach ($low as $username) {
+            $lowChats += $linked[strtolower($username)] ?? 0;
+        }
+
+        return [
+            'all' => ['panel' => (int) $this->value('SELECT COUNT(*)' . $this->customers() . ' AND u.active = 1'), 'telegram' => count($customers->audience('linked'))],
+            'low' => ['panel' => count($low), 'telegram' => $lowChats, 'threshold' => $threshold],
+            'bot' => ['telegram' => count($customers->audience('all'))],
+            'telegram' => $this->app->telegramEnabled(),
+            'notices' => $this->app->support()->notices(),
+            'recent' => $this->app->outbox()->recent(5),
+        ];
+    }
+
+    /**
+     * Sends a message.
+     *
+     * @param string $audience user (one customer), all (all customers), low (low balance) or bot (everyone who used the bot)
+     * @param bool   $panel    show it in the customer panel (announcement for "all", conversation message otherwise)
+     * @param bool   $telegram send it in Telegram too
+     * @param int    $days     how long an announcement stays up
+     * @return array<string,mixed> panel: customers who see it in the panel; batch / progress: the Telegram sending
+     */
+    public function send(string $audience, string $username, string $text, bool $panel, bool $telegram, int $days): array
+    {
+        $text = Support::clean($text);
+        if (!$this->app->db()->rateLimit('panel_send:' . strtolower($this->admin), 20, 600)) {
+            throw new UserError('rate_limited', 'Too many messages. Please wait a few minutes.', 429);
+        }
+        $telegram = $telegram && $this->app->telegramEnabled();
+        $support = $this->app->support();
+        $customers = $this->app->customers();
+        $site = (string) $this->app->config['site']['name'];
+        $html = '📣 <b>' . Web::e($site) . "</b>\n\n" . Web::e($text);
+        $result = ['panel' => 0, 'notice' => false, 'telegram' => 0, 'batch' => null, 'progress' => null];
+
+        switch ($audience) {
+            case 'user':
+                $customer = $this->customerByUsername($username);
+                if ($customer === null) {
+                    throw new UserError('not_found', 'No customer with the username ' . trim($username) . '.', 404);
+                }
+                $sent = $support->reply(Support::key($customer['username']), $text, $this->admin, 'panel');
+                $result['panel'] = 1;
+                $result['telegram'] = $sent['telegram'];
+                $this->app->log('info', 'Panel admin messaged a customer', ['user' => $customer['username'], 'admin' => $this->admin]);
+                return $result;
+
+            case 'all':
+                if (!$panel && !$telegram) {
+                    throw new UserError('bad_request', 'Choose where to send it: the panel, Telegram, or both.');
+                }
+                if ($panel) {
+                    $support->addNotice($text, $this->admin, $days);
+                    $result['notice'] = true;
+                    $result['panel'] = (int) $this->value('SELECT COUNT(*)' . $this->customers() . ' AND u.active = 1');
+                }
+                $chats = $telegram ? $customers->audience('linked') : [];
+                break;
+
+            case 'low':
+                if (!$panel && !$telegram) {
+                    throw new UserError('bad_request', 'Choose where to send it: the panel, Telegram, or both.');
+                }
+                $usernames = $this->lowBalanceUsernames();
+                if ($usernames === []) {
+                    throw new UserError('nobody', 'No active customer is below ' . number_format($this->lowThreshold(), 2) . ' right now.');
+                }
+                if ($panel) {
+                    $this->app->db()->transaction(function () use ($support, $usernames, $text): void {
+                        foreach ($usernames as $name) {
+                            $support->add(Support::key($name), 'out', $text, 'broadcast', $this->admin);
+                        }
+                    });
+                    $result['panel'] = count($usernames);
+                }
+                $chats = [];
+                if ($telegram) {
+                    foreach ($usernames as $name) {
+                        $chats = array_merge($chats, $customers->chatsForUsername($name));
+                    }
+                }
+                break;
+
+            case 'bot':
+                if (!$this->app->telegramEnabled()) {
+                    throw new UserError('telegram_off', 'Telegram is not turned on.', 503);
+                }
+                $chats = $customers->audience('all');
+                break;
+
+            default:
+                throw new UserError('bad_request', 'Choose who gets the message.');
+        }
+
+        $label = ['all' => 'All customers', 'low' => 'Low balance', 'bot' => 'Everyone who used the bot'][$audience];
+        if ($chats !== []) {
+            $outbox = $this->app->outbox();
+            $batch = $outbox->queue($chats, $html, [], $label . ': ' . self::excerpt($text), $this->admin);
+            $outbox->run(15, 4.0, $batch);
+            $result['batch'] = $batch;
+            $result['progress'] = $outbox->progress($batch);
+            $result['telegram'] = $result['progress']['total'];
+        } elseif ($audience === 'bot') {
+            throw new UserError('nobody', 'Nobody has used the bot yet.');
+        }
+        $this->app->log('info', 'Panel admin sent a message', ['audience' => $audience, 'panel' => $result['panel'],
+            'telegram' => $result['telegram'], 'admin' => $this->admin]);
+
+        return $result;
+    }
+
+    /**
+     * Sends the next few Telegram messages of a batch.
+     *
+     * @return array{total:int, sent:int, failed:int, waiting:int, done:bool}
+     */
+    public function sendMore(string $batch): array
+    {
+        if (!preg_match('/^\d{13}[0-9a-f]{8}$/', $batch)) {
+            throw new UserError('bad_request', 'Unknown message.');
+        }
+        $outbox = $this->app->outbox();
+        $outbox->run(25, 8.0, $batch);
+
+        return $outbox->progress($batch);
+    }
+
+    public function removeNotice(string $id): void
+    {
+        if (!$this->app->support()->removeNotice($id)) {
+            throw new UserError('not_found', 'That announcement is already gone.', 404);
+        }
+        $this->app->log('info', 'Panel admin removed an announcement', ['id' => $id, 'admin' => $this->admin]);
+    }
+
+    // ------------------------------------------------------------------ calls
+
+    /**
+     * @return array<string,mixed>
+     */
+    public function calls(bool $failed, string $username, int $before, string $number): array
+    {
+        $log = new CallLog($this->app, $this->magnus);
+        $page = $log->recent($failed, $username, max(0, $before), 25, $number);
+        $recordings = [];
+        if (!$failed) {
+            $byUser = [];
+            foreach ($page['calls'] as $call) {
+                $byUser[$call['username']][] = $call['uniqueid'];
+            }
+            foreach ($byUser as $name => $ids) {
+                foreach (array_keys($this->app->recordings()->find((string) $name, $ids)) as $uniqueid) {
+                    $recordings[$name . '|' . $uniqueid] = true;
+                }
+            }
+        }
+        foreach ($page['calls'] as &$call) {
+            $call['recording'] = isset($recordings[$call['username'] . '|' . $call['uniqueid']]);
+            unset($call['uniqueid']);
+        }
+        unset($call);
+        if ($before === 0) {
+            $page['periods'] = $log->periods($page['found'] ? $page['username'] : '', true);
+            $page['live'] = $log->liveCount($page['found'] ? $page['username'] : '');
+        }
+
+        return $page;
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    /** FROM/WHERE for customer accounts (MagnusBilling user type 3), ending in a WHERE so callers can add "AND ...". */
+    private function customers(): string
+    {
+        return ' FROM pkg_user u JOIN pkg_group_user g ON g.id = u.id_group WHERE g.id_user_type = 3';
+    }
+
+    private function lowThreshold(): float
+    {
+        $low = (float) ($this->app->config['payments']['low_balance'] ?? 0);
+
+        return $low > 0 ? $low : 1.0;
+    }
+
+    /** @return string[] active customers below the low-balance line (at most 5000) */
+    private function lowBalanceUsernames(): array
+    {
+        return array_map(static function (array $row): string {
+            return (string) $row['username'];
+        }, $this->rows('SELECT u.username' . $this->customers() . ' AND u.active = 1 AND u.credit < ? ORDER BY u.id LIMIT 5000', [$this->lowThreshold()]));
+    }
+
+    /**
+     * @param array<string,mixed> $row pkg_user row
+     * @return array<string,mixed>
+     */
+    private function customerRow(array $row): array
+    {
+        if ($this->linked === null) {
+            $this->linked = $this->app->customers()->linkedAccounts();
+        }
+        $date = static function ($value): string {
+            $value = (string) $value;
+
+            return $value === '' || strpos($value, '0000') === 0 ? '' : substr($value, 0, 16);
+        };
+        $username = (string) $row['username'];
+
+        return [
+            'id' => (int) $row['id'],
+            'username' => $username,
+            'name' => trim((string) ($row['firstname'] ?? '') . ' ' . (string) ($row['lastname'] ?? '')),
+            'email' => (string) ($row['email'] ?? ''),
+            'phone' => (string) ($row['phone'] ?? ''),
+            'credit' => round((float) ($row['credit'] ?? 0), 2),
+            'status' => self::STATUS[(int) ($row['active'] ?? 0)] ?? 'blocked',
+            'created' => $date($row['creationdate'] ?? ''),
+            'last_call' => $date($row['lastuse'] ?? ''),
+            'telegram' => $this->linked[strtolower($username)] ?? 0,
+        ];
+    }
+
+    /**
+     * @return list<array<string,mixed>>
+     */
+    private function rows(string $sql, array $params = []): array
+    {
+        $stmt = $this->magnus->pdo()->prepare($sql);
+        $stmt->execute($params);
+
+        return $stmt->fetchAll();
+    }
+
+    /** @return mixed */
+    private function value(string $sql, array $params = [])
+    {
+        $stmt = $this->magnus->pdo()->prepare($sql);
+        $stmt->execute($params);
+
+        return $stmt->fetchColumn();
+    }
+
+    private static function excerpt(string $text): string
+    {
+        $text = (string) preg_replace('/\s+/', ' ', $text);
+
+        return function_exists('mb_strimwidth') ? mb_strimwidth($text, 0, 60, '…') : substr($text, 0, 60);
+    }
+}

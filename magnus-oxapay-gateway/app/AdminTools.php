@@ -287,15 +287,15 @@ final class AdminTools
      * @param array<string,mixed> $user MagnusBilling user row
      * @return array{user:array<string,mixed>, slow:bool} the user row after the change (with the new credit)
      */
-    public function adjustCredit(array $user, string $amount, string $note, string $actor): array
+    public function adjustCredit(array $user, string $amount, string $note, string $actor, string $via = 'Telegram admin'): array
     {
         $amount = $this->parseCreditAmount($amount);
         $note = trim((string) preg_replace('/[^\p{L}\p{N} .,:#_\-\/]/u', '', $note));
         // A unique reference lets us find this refill again if MagnusBilling answers late.
         $ref = 'adm-' . bin2hex(random_bytes(4));
-        $description = substr('Telegram admin ' . $actor . ': ' . ($note !== '' ? $note : 'manual credit'), 0, 180) . ' #' . $ref;
+        $description = substr($via . ' ' . $actor . ': ' . ($note !== '' ? $note : 'manual credit'), 0, 180) . ' #' . $ref;
         if (!MagnusBilling::isSafeValue($description)) {
-            $description = 'Manual credit via Telegram admin #' . $ref;
+            $description = 'Manual credit via ' . $via . ' #' . $ref;
         }
         $magnus = $this->app->magnus();
         $slow = false;

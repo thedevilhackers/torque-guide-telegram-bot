@@ -1,12 +1,22 @@
 <?php
 
 /**
- * Customer-panel add-on, shown inside MagnusBilling through its "Extra" menu slots (see panel-addon.sh).
+ * Panel add-on, shown inside MagnusBilling through its "Extra" menu slots (see panel-addon.sh).
  *
- *   ?tab=topup      balance, crypto top-up and recent payments
- *   ?tab=security   Connect Telegram and two-step login
- *   POST actions activate_telegram / activation_status: the website's sign-up page (account activation in Telegram)
- *   ?ping=1         health check used by the installer
+ * Customers:  ?tab=home      balance, announcements, call totals and shortcuts
+ *             ?tab=calls     their call history (search, CSV download, recordings when allowed)
+ *             ?tab=support   chat with the team (also in Telegram)
+ *             ?tab=topup     crypto top-up, minute bundles, invite friends
+ *             ?tab=security  Connect Telegram and two-step login
+ * Admins:     ?tab=dash      dashboard: customers, sign-ups, calls, revenue, top-ups, support waiting
+ *             ?tab=users     customers: search, activate, block, credit, message
+ *             ?tab=inbox     support conversations from the panel and Telegram
+ *             ?tab=send      message one customer, all customers, low-balance customers or every bot user
+ *             ?tab=calls     every customer's calls
+ * POST actions activate_telegram / activation_status: the website's sign-up page (account activation in Telegram)
+ * ?rec=<call id>&t=<token>          a call recording
+ * ?export=calls&t=<token>[&user=]   calls of the last 30 days as CSV
+ * ?ping=1                           health check used by the installer
  *
  * It must be opened on the same domain as the panel, so the browser sends the panel's login cookie.
  */
@@ -36,6 +46,75 @@ if (empty($app->config['panel']['enabled'])) {
 
 $session = MagnusSession::read($app);
 
+// ------------------------------------------------------------------ downloads
+
+if (!$isPost && (isset($_GET['rec']) || isset($_GET['export']))) {
+    $fail = static function (int $status, string $text): void {
+        http_response_code($status);
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Cache-Control: no-store');
+        exit($text . "\n");
+    };
+    if ($session === null) {
+        $fail(401, 'Please log in to the panel again.');
+    }
+    try {
+        $panel = new Panel($app, $session);
+        $panel->checkCsrf(isset($_GET['t']) ? (string) $_GET['t'] : null);
+        if (isset($_GET['rec'])) {
+            $file = $panel->recording((int) $_GET['rec']);
+            if ($file === null) {
+                $fail(404, 'There is no recording of this call.');
+            }
+            $audio = $app->recordings()->forTelegram($file['path']);
+            $ext = $audio['mp3'] ? 'mp3' : strtolower(pathinfo($file['path'], PATHINFO_EXTENSION));
+            $types = ['mp3' => 'audio/mpeg', 'wav' => 'audio/wav', 'gsm' => 'audio/x-gsm'];
+            header('Content-Type: ' . ($types[$ext] ?? 'application/octet-stream'));
+            header('Content-Length: ' . (string) filesize($audio['path']));
+            header('Content-Disposition: ' . (isset($_GET['download']) ? 'attachment' : 'inline') . '; filename="call-' . (int) $_GET['rec'] . '.' . $ext . '"');
+            header('Cache-Control: private, no-store');
+            header('X-Content-Type-Options: nosniff');
+            readfile($audio['path']);
+            if ($audio['temporary']) {
+                @unlink($audio['path']);
+            }
+            exit;
+        }
+        // CSV of the last 30 days of answered calls.
+        $username = $panel->isAdmin() ? trim((string) ($_GET['user'] ?? '')) : $panel->username();
+        $panel->account();
+        if (!$app->db()->rateLimit('panel_export:' . $session['id_user'], 10, 600)) {
+            $fail(429, 'Too many downloads. Please wait a few minutes.');
+        }
+        @set_time_limit(300);
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="calls-' . ($username !== '' ? preg_replace('/[^A-Za-z0-9_.-]/', '', $username) . '-' : '') . date('Y-m-d') . '.csv"');
+        header('Cache-Control: no-store');
+        $out = fopen('php://output', 'wb');
+        $admin = $panel->isAdmin();
+        fputcsv($out, array_merge(['Date and time'], $admin ? ['Customer'] : [], ['SIP account', 'Number', 'Country', 'Destination', 'Seconds', 'Minutes', 'Cost']), ',', '"', '');
+        foreach ((new \Gateway\CallLog($app))->export($username, 30) as $call) {
+            $number = $call['number'];
+            fputcsv($out, array_merge([$call['time']], $admin ? [$call['username']] : [], [
+                $call['sip'],
+                preg_match('/^[=+\-@]/', $number) ? "'" . $number : $number, // never a spreadsheet formula
+                $call['country'],
+                $call['destination'],
+                $call['seconds'],
+                number_format($call['seconds'] / 60, 2, '.', ''),
+                number_format($call['cost'], 4, '.', ''),
+            ]), ',', '"', '');
+        }
+        fclose($out);
+        exit;
+    } catch (UserError $e) {
+        $fail($e->httpStatus, $e->getMessage());
+    } catch (\Throwable $e) {
+        $app->log('error', 'Panel add-on download failed', ['error' => $e->getMessage()]);
+        $fail(500, 'Something went wrong. Please try again.');
+    }
+}
+
 // ------------------------------------------------------------------ actions (JSON)
 
 if ($isPost) {
@@ -50,23 +129,28 @@ if ($isPost) {
         $panel = new Panel($app, $session);
         $panel->checkCsrf(Web::header('X-CSRF-Token'));
         $input = Web::input();
-        $action = (string) ($input['action'] ?? '');
-        switch ($action) {
+        $str = static function (string $key) use ($input): string {
+            return is_scalar($input[$key] ?? null) ? (string) $input[$key] : '';
+        };
+        $int = static function (string $key) use ($input): int {
+            return is_numeric($input[$key] ?? null) ? (int) $input[$key] : 0;
+        };
+        switch ($str('action')) {
             case 'overview':
                 $result = $panel->overview();
                 break;
             case 'topup':
-                $result = $panel->topup((string) ($input['amount'] ?? ''), (string) ($input['promo'] ?? ''), Web::clientIp($app));
+                $result = $panel->topup($str('amount'), $str('promo'), Web::clientIp($app));
                 break;
             case 'bundle':
-                $result = $panel->buyBundle((int) ($input['id'] ?? 0), Web::clientIp($app));
+                $result = $panel->buyBundle($int('id'), Web::clientIp($app));
                 break;
             case 'telegram':
                 $result = $panel->telegramLink();
                 break;
             case 'activate_telegram':
                 // Used by the website's sign-up page right after a new account was created and logged in.
-                $result = $panel->activationLink((string) ($input['telegram'] ?? ''));
+                $result = $panel->activationLink($str('telegram'));
                 break;
             case 'activation_status':
                 $result = $panel->activationStatus();
@@ -75,12 +159,69 @@ if ($isPost) {
                 $result = $panel->twoStepStart();
                 break;
             case 'twostep_confirm':
-                $panel->twoStepConfirm((string) ($input['code'] ?? ''));
+                $panel->twoStepConfirm($str('code'));
                 $result = ['two_step' => true];
                 break;
             case 'twostep_disable':
-                $panel->twoStepDisable((string) ($input['code'] ?? ''));
+                $panel->twoStepDisable($str('code'));
                 $result = ['two_step' => false];
+                break;
+
+            // ----------------------------------------------------- customer
+            case 'home':
+                $result = $panel->callStats();
+                break;
+            case 'calls':
+                $result = $panel->calls($str('kind') === 'failed', $int('before'), $str('q'));
+                break;
+            case 'support':
+                $result = $panel->support($str('before'));
+                break;
+            case 'support_send':
+                $result = $panel->supportSend($str('text'));
+                break;
+            case 'notice_close':
+                $panel->closeNotices($str('id'));
+                $result = [];
+                break;
+
+            // -------------------------------------------------------- admin
+            case 'dashboard':
+                $result = $panel->admin()->dashboard();
+                break;
+            case 'users':
+                $result = $panel->admin()->customersList($str('filter'), $str('q'), $int('page'));
+                break;
+            case 'user_status':
+                $result = $panel->admin()->setStatus($int('id'), $str('status'));
+                break;
+            case 'user_credit':
+                $result = $panel->admin()->credit($int('id'), $str('amount'), $str('note'));
+                break;
+            case 'inbox':
+                $result = $panel->admin()->inbox(!empty($input['waiting']), $str('q'));
+                break;
+            case 'conversation':
+                $result = $panel->admin()->conversation($str('thread'), $str('before'));
+                break;
+            case 'reply':
+                $result = $panel->admin()->reply($str('thread'), $str('text'));
+                break;
+            case 'audiences':
+                $result = $panel->admin()->audiences();
+                break;
+            case 'send':
+                $result = $panel->admin()->send($str('audience'), $str('username'), $str('text'), !empty($input['panel']), !empty($input['telegram']), $int('days'));
+                break;
+            case 'send_more':
+                $result = $panel->admin()->sendMore($str('batch'));
+                break;
+            case 'notice_remove':
+                $panel->admin()->removeNotice($str('id'));
+                $result = [];
+                break;
+            case 'admin_calls':
+                $result = $panel->admin()->calls($str('kind') === 'failed', $str('user'), $int('before'), $str('q'));
                 break;
             default:
                 throw new UserError('bad_request', 'Unknown action.');
@@ -100,8 +241,6 @@ Web::securityHeaders();
 header('Content-Type: text/html; charset=utf-8');
 header('Cache-Control: no-store');
 
-$tab = (string) ($_GET['tab'] ?? 'topup');
-$tab = in_array($tab, ['topup', 'security'], true) ? $tab : 'topup';
 $site = $app->config['site'];
 $pay = $app->config['payments'];
 $payments = $app->payments();
@@ -121,35 +260,66 @@ if ($session !== null) {
         $error = 'This page is unavailable right now. Please try again in a few minutes.';
     }
 }
+$isAdmin = $panel !== null && $panel->isAdmin();
 
+$customerTabs = ['home' => '🏠 Home', 'calls' => '📞 Calls', 'support' => '💬 Support', 'topup' => '💳 Top up', 'security' => '🔐 Telegram & security'];
+$adminTabs = ['dash' => '📊 Dashboard', 'users' => '👥 Customers', 'inbox' => '💬 Inbox', 'send' => '📣 Send message', 'calls' => '📞 Calls', 'security' => '🔐 Security'];
+$tab = (string) ($_GET['tab'] ?? 'home');
+if ($isAdmin) {
+    $tab = ['home' => 'dash', 'support' => 'inbox'][$tab] ?? $tab;
+    $tab = isset($adminTabs[$tab]) || $tab === 'topup' ? $tab : 'dash';
+    $tabs = $adminTabs;
+} else {
+    $tab = isset($customerTabs[$tab]) ? $tab : 'home';
+    $tabs = $customerTabs;
+}
+$titles = $tabs + ['topup' => '💳 Top up'];
+$title = trim((string) preg_replace('/^\S+\s/u', '', $titles[$tab]));
+
+$bot = ltrim((string) ($app->config['telegram']['bot_username'] ?? ''), '@');
 $client = [
     'csrf' => $panel !== null ? $panel->csrfToken() : '',
     'tab' => $tab,
+    'admin' => $isAdmin,
     'symbol' => (string) $pay['currency_symbol'],
     'currency' => (string) $pay['currency'],
     'min' => (float) $pay['min_amount'],
     'max' => (float) $pay['max_amount'],
+    'detail' => $view !== null && !empty($view['cdr']),
+    'bot' => $bot,
+    'user' => substr(trim((string) ($_GET['user'] ?? '')), 0, 100),
+    'thread' => substr(trim((string) ($_GET['thread'] ?? '')), 0, 110),
 ];
 $presets = array_values(array_filter(array_map('floatval', (array) $pay['presets']), static function (float $v) use ($pay): bool {
     return $v >= (float) $pay['min_amount'] && $v <= (float) $pay['max_amount'];
 }));
 $coins = array_slice(array_map('strval', (array) ($pay['coins'] ?? [])), 0, 6);
 $loginUrl = $app->panelLoginUrl();
+$badge = static function (int $n): string {
+    return $n > 0 ? ' <span class="count">' . ($n > 99 ? '99+' : $n) . '</span>' : '';
+};
+$waiting = 0;
+if ($isAdmin && $view !== null) {
+    try {
+        $waiting = $app->support()->waiting();
+    } catch (\Throwable $ex) {
+    }
+}
 ?><!doctype html>
 <html lang="en">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex">
-    <title><?= $e($tab === 'topup' ? 'Top up' : 'Telegram & security') ?> · <?= $e($site['name']) ?></title>
-    <link rel="stylesheet" href="panel.css?v=3">
+    <title><?= $e($title) ?> · <?= $e($site['name']) ?></title>
+    <link rel="stylesheet" href="panel.css?v=4">
 </head>
 <body>
-<main class="wrap">
+<main class="wrap<?= $isAdmin && !in_array($tab, ['topup', 'security'], true) ? ' wide' : '' ?>">
     <?php if ($session === null): ?>
         <section class="card center">
             <h1>Please log in</h1>
-            <p class="muted">Log in to the customer panel to top up, connect Telegram and manage two-step login.</p>
+            <p class="muted">Log in to the customer panel to see your calls, chat with support, top up and connect Telegram.</p>
             <?php if ($loginUrl !== ''): ?>
                 <p><a class="btn" href="<?= $e($loginUrl) ?>" target="_top">Open the customer panel</a></p>
             <?php else: ?>
@@ -164,25 +334,195 @@ $loginUrl = $app->panelLoginUrl();
     <?php else: ?>
         <header class="head">
             <div>
-                <p class="eyebrow"><?= $e($site['name']) ?></p>
-                <h1><?= $e($view['name'] !== '' ? $view['name'] : $view['username']) ?></h1>
-                <p class="muted small">Account <code><?= $e($view['username']) ?></code></p>
+                <p class="eyebrow"><?= $e($site['name']) ?><?= $isAdmin ? ' · admin' : '' ?></p>
+                <h1><?= $e($isAdmin ? $title : ($view['name'] !== '' ? $view['name'] : $view['username'])) ?></h1>
+                <p class="muted small"><?= $isAdmin ? 'Logged in as' : 'Account' ?> <code><?= $e($view['username']) ?></code></p>
             </div>
-            <div class="balance">
-                <span class="muted small">Balance</span>
-                <strong id="balance"><?= $e($view['credit']) ?></strong>
-            </div>
+            <?php if (!$isAdmin || $tab === 'topup'): ?>
+                <div class="balance">
+                    <span class="muted small">Balance</span>
+                    <strong id="balance"><?= $e($view['credit']) ?></strong>
+                </div>
+            <?php endif; ?>
         </header>
-        <?php if ($panel->isAdmin()): ?>
-            <p class="note">You are logged in as an admin. Customers see this page with their own account.</p>
+        <?php if ($isAdmin && in_array($tab, ['topup', 'security'], true)): ?>
+            <p class="note">This is your own admin account. Customers see this page with their account.</p>
         <?php endif; ?>
 
         <nav class="tabs" aria-label="Sections">
-            <a href="?tab=topup" class="<?= $tab === 'topup' ? 'on' : '' ?>">💳 Top up</a>
-            <a href="?tab=security" class="<?= $tab === 'security' ? 'on' : '' ?>">🔐 Telegram &amp; security</a>
+            <?php foreach ($tabs as $key => $label): ?>
+                <a href="?tab=<?= $e($key) ?>" class="<?= $tab === $key ? 'on' : '' ?>"><?= $e($label) ?><?php
+                    if ($key === 'support') { echo $badge((int) $view['support_unread']); }
+                    if ($key === 'inbox') { echo $badge($waiting); } ?></a>
+            <?php endforeach; ?>
         </nav>
 
-        <?php if ($tab === 'topup'): ?>
+        <?php if (!$isAdmin && $view['notices'] !== [] && in_array($tab, ['home', 'calls', 'topup'], true)): ?>
+            <section class="notices" id="notices" aria-label="Announcements">
+                <?php foreach ($view['notices'] as $notice): ?>
+                    <div class="notice">
+                        <span class="notice-icon" aria-hidden="true">📣</span>
+                        <div><p><?= nl2br($e($notice['text'])) ?></p><small class="muted"><?= $e(date('j M Y', $notice['time'])) ?></small></div>
+                    </div>
+                <?php endforeach; ?>
+                <button class="link small" type="button" id="notices-close" data-id="<?= $e($view['notices'][0]['id']) ?>">Hide</button>
+            </section>
+        <?php endif; ?>
+
+        <?php if ($tab === 'home'): ?>
+            <section class="tiles">
+                <a class="tile" href="?tab=topup"><span class="ico">💳</span><b>Top up</b><small>Add credit with crypto</small></a>
+                <a class="tile" href="?tab=calls"><span class="ico">📞</span><b>My calls</b><small>History, minutes and spending</small></a>
+                <a class="tile" href="?tab=support"><span class="ico">💬</span><b>Support<?= $badge((int) $view['support_unread']) ?></b><small><?= (int) $view['support_unread'] > 0 ? 'New reply from our team' : 'Chat with our team' ?></small></a>
+                <a class="tile" href="?tab=security"><span class="ico">🔐</span><b>Telegram &amp; security</b><small><?= $view['telegram']['linked'] > 0 ? 'Telegram connected' : 'Connect Telegram' ?> · two-step <?= $view['two_step'] ? 'on' : 'off' ?></small></a>
+            </section>
+            <section class="card">
+                <div class="row"><h2>Your calls</h2><a class="small" href="?tab=calls">See all calls →</a></div>
+                <div class="stats" id="home-stats"><p class="muted small">Loading…</p></div>
+                <div class="chart" id="home-chart" aria-label="Spending in the last 14 days"></div>
+                <ul class="call-list" id="home-calls"></ul>
+            </section>
+            <?php if ($view['telegram']['enabled'] && $view['telegram']['linked'] === 0): ?>
+                <section class="card hint">
+                    <h2>Get alerts in Telegram</h2>
+                    <p class="muted">Connect @<?= $e($view['telegram']['bot']) ?> for payment messages, low-balance alerts and support replies on your phone.</p>
+                    <a class="btn" href="?tab=security">Connect Telegram</a>
+                </section>
+            <?php endif; ?>
+
+        <?php elseif ($tab === 'calls' && !$isAdmin): ?>
+            <section class="card">
+                <div class="stats" id="call-stats"><p class="muted small">Loading…</p></div>
+            </section>
+            <section class="card">
+                <div class="toolbar">
+                    <div class="seg" role="group" aria-label="Which calls">
+                        <button type="button" class="on" data-kind="answered">Answered</button>
+                        <?php if (!empty($view['cdr'])): ?><button type="button" data-kind="failed">Not connected</button><?php endif; ?>
+                    </div>
+                    <input type="search" id="call-search" placeholder="Search a number" inputmode="tel" aria-label="Search a number">
+                    <a class="btn light" id="call-csv" href="#">⬇ CSV · 30 days</a>
+                </div>
+                <ul class="call-list" id="call-rows"></ul>
+                <button type="button" id="call-more" class="btn light wide" hidden>Load older calls</button>
+                <p class="msg" id="calls-msg" role="status" hidden></p>
+            </section>
+
+        <?php elseif ($tab === 'support'): ?>
+            <section class="card chat">
+                <div class="row"><h2>💬 Support</h2><span class="badge <?= $view['telegram']['linked'] > 0 ? 'ok' : '' ?>"><?= $view['telegram']['linked'] > 0 ? 'Replies also in Telegram' : 'Replies here' ?></span></div>
+                <p class="muted small">Write to our team. You get the answer here<?= $view['telegram']['linked'] > 0 ? ' and in Telegram (@' . $e($bot) . ')' : '' ?>.
+                    Messages you send to @<?= $e($bot) ?> in Telegram show up here too.</p>
+                <button type="button" class="link small" id="chat-older" hidden>Show older messages</button>
+                <div class="thread" id="thread" aria-live="polite"><p class="muted small">Loading…</p></div>
+                <form id="chat-form" class="composer">
+                    <textarea id="chat-text" maxlength="3000" rows="3" placeholder="Type your message…" required aria-label="Your message"></textarea>
+                    <button class="btn" type="submit">Send</button>
+                </form>
+                <p class="msg" id="chat-msg" role="status" hidden></p>
+            </section>
+
+        <?php elseif ($tab === 'dash'): ?>
+            <div id="dash"><section class="card"><p class="muted">Loading the dashboard…</p></section></div>
+
+        <?php elseif ($tab === 'users'): ?>
+            <section class="card">
+                <div class="toolbar">
+                    <div class="seg scroll" role="group" aria-label="Filter">
+                        <?php foreach (['all' => 'All', 'active' => 'Active', 'pending' => 'Pending', 'blocked' => 'Blocked', 'low' => 'Low balance', 'linked' => 'Telegram', 'new' => 'New (7 days)'] as $key => $label): ?>
+                            <button type="button" data-filter="<?= $e($key) ?>" class="<?= $key === 'all' ? 'on' : '' ?>"><?= $e($label) ?></button>
+                        <?php endforeach; ?>
+                    </div>
+                    <input type="search" id="user-search" placeholder="Username, name, email or phone" aria-label="Search customers">
+                </div>
+                <p class="muted small" id="user-total"></p>
+                <div class="users" id="user-rows"></div>
+                <div class="pager">
+                    <button type="button" class="btn light" id="user-prev" hidden>← Newer</button>
+                    <button type="button" class="btn light" id="user-next" hidden>Older →</button>
+                </div>
+                <p class="msg" id="users-msg" role="status" hidden></p>
+            </section>
+
+        <?php elseif ($tab === 'inbox'): ?>
+            <div class="inbox">
+                <section class="card list-pane">
+                    <div class="toolbar">
+                        <div class="seg" role="group" aria-label="Which conversations">
+                            <button type="button" class="on" data-waiting="1">Waiting</button>
+                            <button type="button" data-waiting="0">All</button>
+                        </div>
+                        <input type="search" id="inbox-search" placeholder="Search account" aria-label="Search conversations">
+                    </div>
+                    <ul class="threads" id="threads"><li class="muted small">Loading…</li></ul>
+                </section>
+                <section class="card chat conv-pane" id="conv">
+                    <p class="muted">Choose a conversation.</p>
+                </section>
+            </div>
+
+        <?php elseif ($tab === 'send'): ?>
+            <div class="send-grid">
+                <section class="card">
+                    <h2>📣 Send a message</h2>
+                    <form id="send-form" class="send">
+                        <fieldset class="audience">
+                            <legend>Who gets it</legend>
+                            <label><input type="radio" name="audience" value="user" checked> <span><b>One customer</b><small id="aud-user">Their panel, and Telegram if connected</small></span></label>
+                            <input id="send-user" placeholder="Customer username" autocomplete="off" aria-label="Customer username">
+                            <label><input type="radio" name="audience" value="all"> <span><b>All customers</b><small id="aud-all">…</small></span></label>
+                            <label><input type="radio" name="audience" value="low"> <span><b>Customers with low balance</b><small id="aud-low">…</small></span></label>
+                            <label><input type="radio" name="audience" value="bot"> <span><b>Everyone who used the Telegram bot</b><small id="aud-bot">…</small></span></label>
+                        </fieldset>
+                        <fieldset class="where" id="send-where">
+                            <legend>Where</legend>
+                            <label><input type="checkbox" id="send-panel" checked> In the customer panel</label>
+                            <label><input type="checkbox" id="send-telegram" checked> In Telegram</label>
+                            <label class="days" id="send-days-wrap">Show the announcement for
+                                <select id="send-days"><option value="1">1 day</option><option value="3">3 days</option><option value="7" selected>7 days</option><option value="14">14 days</option><option value="30">30 days</option></select>
+                            </label>
+                        </fieldset>
+                        <label class="field"><span>Message</span>
+                            <textarea id="send-text" rows="6" maxlength="3000" required placeholder="Write your message…"></textarea>
+                            <small class="muted"><span id="send-count">0</span> / 3000</small>
+                        </label>
+                        <button class="btn wide" type="submit" id="send-btn">Send</button>
+                        <div class="progress" id="send-progress" hidden><div class="bar"><i id="send-bar"></i></div><p class="small" id="send-progress-text"></p></div>
+                        <p class="msg" id="send-msg" role="status" hidden></p>
+                    </form>
+                </section>
+                <aside>
+                    <section class="card">
+                        <h2>Announcements running</h2>
+                        <ul class="plain" id="notice-list"><li class="muted small">Loading…</li></ul>
+                    </section>
+                    <section class="card">
+                        <h2>Recent Telegram sends</h2>
+                        <ul class="plain" id="batch-list"><li class="muted small">Loading…</li></ul>
+                    </section>
+                </aside>
+            </div>
+
+        <?php elseif ($tab === 'calls' && $isAdmin): ?>
+            <section class="card">
+                <div class="stats" id="call-stats"><p class="muted small">Loading…</p></div>
+            </section>
+            <section class="card">
+                <div class="toolbar">
+                    <div class="seg" role="group" aria-label="Which calls">
+                        <button type="button" class="on" data-kind="answered">Answered</button>
+                        <button type="button" data-kind="failed">Failed</button>
+                    </div>
+                    <input type="search" id="call-user" placeholder="Customer username" aria-label="Customer username" value="<?= $e($client['user']) ?>">
+                    <input type="search" id="call-search" placeholder="Number" inputmode="tel" aria-label="Search a number">
+                    <a class="btn light" id="call-csv" href="#">⬇ CSV · 30 days</a>
+                </div>
+                <ul class="call-list admin" id="call-rows"></ul>
+                <button type="button" id="call-more" class="btn light wide" hidden>Load older calls</button>
+                <p class="msg" id="calls-msg" role="status" hidden></p>
+            </section>
+
+        <?php elseif ($tab === 'topup'): ?>
             <section class="card">
                 <h2>Add credit</h2>
                 <p class="muted">Pay with <?= $e($coins !== [] ? implode(', ', array_slice($coins, 0, 3)) . ' and more' : 'crypto') ?>. Your balance updates automatically once the payment confirms.</p>
@@ -332,6 +672,7 @@ $loginUrl = $app->panelLoginUrl();
 </main>
 <script type="application/json" id="panel-config"><?= json_encode($client, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
 <script src="qrcode.js?v=1.4.4"></script>
-<script src="panel.js?v=3"></script>
+<script src="panel.js?v=4"></script>
+<script src="panel-app.js?v=1"></script>
 </body>
 </html>

@@ -498,16 +498,48 @@ The provider is picked from the file name ("VOXBEAM_…" matches a provider or t
 
 Buy rates are only your cost. What customers pay comes from the plan's sell rates.
 
-## Customer-panel add-on (Top up, Telegram, two-step login)
+## Customer-panel add-on (Dashboard, support, calls, top up, Telegram, two-step login)
 
-This adds two items to the menu your customers see in the MagnusBilling 8 panel. Customers also get a desktop icon for each.
+This adds up to three items to the MagnusBilling 8 panel menu. Customers also get a desktop icon for each.
 
+- **📊 Dashboard & support**: one page with tabs. Admins and customers see different tabs (below).
 - **💳 Top up**: the customer's balance, a crypto top-up (amount buttons, promo codes) and their recent payments. It works like the payment website, but the account is always the logged-in customer's own.
 - **🔐 Telegram & security**:
   - **Connect Telegram** links the customer's Telegram to their account in one tap. They then get payment messages and low-balance alerts from the bot.
   - **Two-step login** lets customers turn on a login code from Google Authenticator (or a similar app) themselves. They scan a QR code, type one code, and it is on. MagnusBilling then asks for the code at their first login each day and from new IP addresses. They can turn it off with a current code.
 
-How it fits in:
+If only one Extra slot is free, only **Dashboard & support** is added. Top up and Telegram & security are also tabs on that page, so nothing is lost.
+
+### What customers see
+
+| Tab | What it shows |
+| --- | --- |
+| 🏠 Home | Balance, calls and spend today / 7 days / 30 days, a 14-day chart, calls running now, the 5 latest calls, and announcements from you (they can hide them) |
+| 📞 Calls | Their call history with search by number, ▶ recordings and failed calls (both only if their MagnusBilling group may open call records), and a CSV download of 30 days |
+| 💬 Support | A chat with you. Replies arrive here and in Telegram if they have linked it. Up to 8 messages per 10 minutes |
+| 💳 Top up, 🔐 Telegram & security | As above |
+
+### What admins see
+
+| Tab | What it does |
+| --- | --- |
+| 📊 Dashboard | How many customers (total, active, waiting for activation, blocked, new today / this week, low balance, linked to Telegram, called this week), the total balance, the newest sign-ups waiting for activation, calls and profit today / 7 days / 30 days, a 14-day chart, live calls, top customers today, top countries, top-ups, and unanswered support chats. It refreshes every minute |
+| 👥 Customers | Filter (active, pending, blocked, low balance, Telegram, new) and search by username, name, email or phone. Buttons: **Activate**, **Block / Unblock**, **± Credit** (adds or removes balance with a note), **✉️ Message**, **📞 Calls** |
+| 💬 Inbox | Every support chat, from the panel and from the bot, in one list. Reply here and the answer goes to the panel and to the customer's Telegram. Telegram users who have no account yet show with their Telegram name |
+| 📣 Send message | Send to one customer, all active customers, customers with a low balance, or everyone who uses the bot. The form shows how many will get it. Choose a panel announcement (1–90 days), a Telegram message, or both. Telegram messages go out in the background with a progress bar |
+| 📞 Calls | All calls with profit, filter by customer and number, failed calls, ▶ recordings and a CSV download |
+
+Notes:
+
+- Buttons follow the admin's MagnusBilling rights: **Block** needs "update" on Users, **± Credit** needs "create" on Refill. Admins with full rights see everything.
+- Changes go through the MagnusBilling API, the same way as the bot's admin buttons, so they show in MagnusBilling's own logs. When a pending account is activated, its linked Telegram chats are told.
+- Recordings and CSV downloads need the page's own token, so a link cannot be reused from another site. Recordings play as MP3 when `ffmpeg` is installed.
+- Telegram support messages to the bot also appear in the Inbox. Admins still get them in Telegram, and **✍️ Reply** there works as before.
+- "Low balance" uses the same level as the bot's low-balance alerts (`payments.low_balance`, default 2, changeable in the bot under ⚙️ Settings). If alerts are turned off (0), the panel uses 1.00.
+- Large Telegram sends continue in the 5-minute cron job (`php bin/cli.php cron`), up to 2000 messages per run. Chats that blocked the bot are skipped next time.
+- Admins who were logged in before the update must log out and in once, so the page knows their MagnusBilling rights.
+
+### How it fits in
 
 - The pages are served by the gateway (`public/panel/`), on the same domain as the panel. That way the browser sends the panel login with each request.
 - MagnusBilling's own files are not changed. In its database, the add-on only fills MagnusBilling's free "Extra" menu slots, names them, and lets customer groups open them. It never touches a slot that is already used for something else.
@@ -553,7 +585,7 @@ Before it changes anything, `panel-addon.sh` makes a full backup in `/root/unity
 
 If there is not enough disk space for the whole database plus 1 GB to spare, it leaves out the call-history tables and says so. To leave them out anyway, add `--skip-call-records`.
 
-Customers see the new items the next time they log in, because MagnusBilling builds the menu at login.
+Customers and admins see the new items the next time they log in, because MagnusBilling builds the menu at login.
 
 To remove the items, run this. It puts the exact previous menu settings back, keeps everything else that has changed since, and keeps the backups:
 

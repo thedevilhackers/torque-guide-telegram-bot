@@ -222,6 +222,22 @@ final class Customers
     }
 
     /**
+     * Accounts with at least one linked Telegram chat that still receives messages.
+     *
+     * @return array<string,int> lower-case username => number of chats
+     */
+    public function linkedAccounts(): array
+    {
+        $out = [];
+        foreach ($this->app->db()->all('SELECT LOWER(magnus_username) AS u, COUNT(*) AS c FROM ' . $this->t('tg_users')
+            . ' WHERE magnus_username IS NOT NULL AND blocked = 0 GROUP BY LOWER(magnus_username)') as $row) {
+            $out[(string) $row['u']] = (int) $row['c'];
+        }
+
+        return $out;
+    }
+
+    /**
      * @return array<int,array<string,mixed>>
      */
     public function linked(int $limit = 20): array

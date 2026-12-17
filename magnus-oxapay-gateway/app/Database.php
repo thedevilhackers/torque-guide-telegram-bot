@@ -116,6 +116,28 @@ final class Database
     }
 
     /**
+     * Runs $fn in one transaction (many inserts at once are much faster this way).
+     *
+     * @return mixed what $fn returns
+     */
+    public function transaction(callable $fn)
+    {
+        if ($this->pdo->inTransaction()) {
+            return $fn();
+        }
+        $this->pdo->beginTransaction();
+        try {
+            $result = $fn();
+            $this->pdo->commit();
+        } catch (\Throwable $e) {
+            $this->pdo->rollBack();
+            throw $e;
+        }
+
+        return $result;
+    }
+
+    /**
      * Fixed-window rate limiter. Returns false when $key exceeded $limit hits within $window seconds.
      */
     public function rateLimit(string $key, int $limit, int $window): bool
@@ -295,6 +317,58 @@ final class Database
         $this->addColumn('referrals', 'milestone_bonus', 'DECIMAL(14,4) NULL');
         $this->addColumn('referrals', 'milestone_order', 'VARCHAR(32) NULL');
         $this->addColumn('referrals', 'milestone_at', 'BIGINT NULL');
+
+        // Support conversations (panel 💬 Support and the bot's 🆘 Support): one thread per account
+        // (lower-case MagnusBilling username) or per Telegram chat with no account ("tg:<chat id>").
+        // direction "in" = from the customer, "out" = from the team. Ids sort by time (see Support::newId).
+        $this->pdo->exec('CREATE TABLE IF NOT EXISTS ' . $this->table('messages') . ' (
+            id VARCHAR(24) NOT NULL PRIMARY KEY,
+            thread VARCHAR(110) NOT NULL,
+            direction VARCHAR(4) NOT NULL,
+            channel VARCHAR(10) NOT NULL,
+            body TEXT NOT NULL,
+            author VARCHAR(100) NULL,
+            created_at BIGINT NOT NULL,
+            read_at BIGINT NULL
+        )' . $suffix);
+
+        // Announcements shown at the top of every customer's panel until they expire or the customer closes them.
+        $this->pdo->exec('CREATE TABLE IF NOT EXISTS ' . $this->table('notices') . ' (
+            id VARCHAR(24) NOT NULL PRIMARY KEY,
+            body TEXT NOT NULL,
+            created_by VARCHAR(100) NULL,
+            created_at BIGINT NOT NULL,
+            expires_at BIGINT NOT NULL
+        )' . $suffix);
+
+        // Telegram messages sent in the background (panel broadcasts), a few at a time.
+        $this->pdo->exec('CREATE TABLE IF NOT EXISTS ' . $this->table('outbox_batches') . ' (
+            id VARCHAR(24) NOT NULL PRIMARY KEY,
+            label VARCHAR(200) NOT NULL,
+            html TEXT NOT NULL,
+            markup TEXT NULL,
+            total INTEGER NOT NULL,
+            created_by VARCHAR(100) NULL,
+            created_at BIGINT NOT NULL
+        )' . $suffix);
+        $this->pdo->exec('CREATE TABLE IF NOT EXISTS ' . $this->table('outbox') . ' (
+            id VARCHAR(40) NOT NULL PRIMARY KEY,
+            batch VARCHAR(24) NOT NULL,
+            chat_id VARCHAR(32) NOT NULL,
+            status VARCHAR(10) NOT NULL,
+            error VARCHAR(300) NULL,
+            updated_at BIGINT NOT NULL
+        )' . $suffix);
+        if ($this->kvGet('schema:support_idx') === null) {
+            foreach (['messages' => 'thread', 'outbox' => 'status'] as $table => $column) {
+                try {
+                    $this->pdo->exec('CREATE INDEX ' . $this->table($table) . '_' . $column . ' ON ' . $this->table($table) . ' (' . $column . ')');
+                } catch (\PDOException $e) {
+                    // already there
+                }
+            }
+            $this->kvSet('schema:support_idx', '1');
+        }
 
         // MySQL: settings values were VARCHAR(500); bank details and the bot description can be longer.
         if ($this->pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql' && $this->kvGet('schema:settings_text') === null) {
