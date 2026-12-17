@@ -538,3 +538,29 @@ legend { font-weight: 700; font-size: 14px; padding: 0 6px; }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition: none !important; }
 }
+
+/* ---------------------------------------------------------------- online, customer card, activity, security */
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); vertical-align: middle; margin-right: 4px; }
+.dot.on { background: #22c55e; box-shadow: 0 0 0 3px rgba(34, 197, 94, .22); }
+.dot.off { background: var(--line); }
+.u-detail { grid-column: 1 / -1; display: grid; gap: 14px; padding: 14px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); min-width: 0; }
+.u-detail h3 { font-size: 14px; margin: 0 0 6px; }
+.u-detail .two { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.u-detail p.small { margin: 0 0 6px; overflow-wrap: anywhere; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 0; }
+.facts div { min-width: 0; }
+.facts dt { font-size: 12px; color: var(--muted); }
+.facts dd { margin: 2px 0 0; font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+.c-note { display: grid; gap: 6px; }
+.c-note textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--field-border); background: var(--field); color: var(--text); resize: vertical; }
+.c-note .row { gap: 10px; }
+.pos { color: var(--ok); }
+.neg { color: var(--err); }
+.activity { list-style: none; margin: 12px 0 0; padding: 0; }
+.activity > li { padding: 10px 0; border-top: 1px solid var(--line); display: grid; gap: 2px; overflow-wrap: anywhere; }
+.activity > li:first-child { border-top: 0; }
+.lowbal { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; border-color: var(--warn); background: var(--warn-soft); }
+.lowbal h2 { margin: 0 0 4px; color: var(--warn); }
+.lowbal p { margin: 0; }
+#alert-levels { flex-wrap: wrap; margin-top: 4px; }
+.pw-form { display: grid; gap: 12px; max-width: 420px; margin-top: 8px; }

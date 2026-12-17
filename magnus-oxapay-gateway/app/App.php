@@ -275,6 +275,11 @@ final class App
         return new Customers($this);
     }
 
+    public function presence(): Presence
+    {
+        return new Presence($this);
+    }
+
     public function promos(): Promos
     {
         return new Promos($this);
@@ -475,6 +480,9 @@ final class App
 
     public function log(string $level, string $message, array $context = []): void
     {
+        if ($level === 'info') {
+            $this->audit($message, $context);
+        }
         $file = (string) $this->config['app']['log_file'];
         if ($file === '') {
             return;
@@ -486,5 +494,47 @@ final class App
             'context' => $context,
         ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         @file_put_contents($file, $line . "\n", FILE_APPEND | LOCK_EX);
+    }
+
+    /** Context keys that name what an admin action was about, most specific first. */
+    private const AUDIT_TARGETS = ['user', 'username', 'sip', 'order', 'audience', 'id'];
+
+    /**
+     * Every admin change is logged with an "admin" (or "by") in its context. Those also go to the activity list
+     * admins see in the panel (🧾 Activity), kept for a year.
+     *
+     * @param array<string,mixed> $context
+     */
+    private function audit(string $message, array $context): void
+    {
+        $actor = (string) ($context['admin'] ?? ($context['by'] ?? ''));
+        if ($actor === '') {
+            return;
+        }
+        $target = '';
+        foreach (self::AUDIT_TARGETS as $key) {
+            if (isset($context[$key]) && is_scalar($context[$key]) && (string) $context[$key] !== '') {
+                $target = (string) $context[$key];
+                break;
+            }
+        }
+        unset($context['admin'], $context['by'], $context['slow_reply']);
+        try {
+            $db = $this->db();
+            $db->insert('audit', [
+                // Sorts by time, so entries from the same second keep their order.
+                'id' => str_pad(dechex((int) (microtime(true) * 1000000)), 14, '0', STR_PAD_LEFT) . bin2hex(random_bytes(5)),
+                'at' => time(),
+                'actor' => substr($actor, 0, 100),
+                'action' => substr($message, 0, 200),
+                'target' => $target !== '' ? substr($target, 0, 100) : null,
+                'detail' => (string) json_encode($context, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR),
+            ]);
+            if (random_int(1, 200) === 1) {
+                $db->run('DELETE FROM ' . $db->table('audit') . ' WHERE at < ?', [time() - 366 * 86400]);
+            }
+        } catch (\Throwable $e) {
+            // The activity list must never stop the action itself.
+        }
     }
 }

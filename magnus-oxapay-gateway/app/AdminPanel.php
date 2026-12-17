@@ -13,8 +13,10 @@ namespace Gateway;
  *   📣 Send        a message to one customer, all customers (panel announcement and/or Telegram),
  *                  customers with low balance, or everyone who used the bot; saved messages to pick in one click
  *   📞 Calls       every customer's calls with filters, failure reasons and totals
+ *   🧾 Activity    what admins changed, from the panel and the bot
  *
- * Changes respect the admin's MagnusBilling group: blocking needs "update" on Users, credit needs "create" on Refills.
+ * Everything respects the admin's MagnusBilling group: seeing customers needs "read" on Users, calls and recordings
+ * "read" on CDR, the activity list "read" on Log Users; blocking needs "update" on Users, credit "create" on Refills.
  * Reads come straight from the MagnusBilling database; changes go through the MagnusBilling API.
  */
 final class AdminPanel
@@ -37,6 +39,15 @@ final class AdminPanel
 
     /** @var array<string,int>|null lower-case username => linked Telegram chats */
     private $linked;
+
+    /** @var array<string,array<string,mixed>>|null lower-case username => panel presence (Presence::seenSince) */
+    private $seen;
+
+    /** @var array<int,string> MagnusBilling user id => last panel login (pkg_log), filled by loadLogins() */
+    private $logins = [];
+
+    /** MagnusBilling's log line for a successful panel login (pkg_log, id_log_actions 1). */
+    private const LOGIN_LINE = 'Username Login on the panel%';
 
     /**
      * @param array<string,string> $actions MagnusBilling permissions of the admin's group (MagnusSession actions)
@@ -69,10 +80,16 @@ final class AdminPanel
         }
     }
 
-    /** @return array{block:bool, credit:bool} what the page may offer */
+    /** @return array{block:bool, credit:bool, users:bool, calls:bool, activity:bool} what the page may offer */
     public function permissions(): array
     {
-        return ['block' => $this->can('user', 'u'), 'credit' => $this->can('refill', 'c')];
+        return [
+            'block' => $this->can('user', 'u'),
+            'credit' => $this->can('refill', 'c'),
+            'users' => $this->can('user', 'r'),
+            'calls' => $this->can('call', 'r'),
+            'activity' => $this->can('logusers', 'r'),
+        ];
     }
 
     // -------------------------------------------------------------- dashboard
@@ -113,6 +130,9 @@ final class AdminPanel
 
         $calls = null;
         try {
+            if (!$this->can('call', 'r')) {
+                throw new UserError('forbidden', 'No CDR rights.', 403);
+            }
             $countries = $log->countriesToday();
             $calls = [
                 'periods' => $log->periods('', true),
@@ -121,6 +141,8 @@ final class AdminPanel
                 'top' => $log->topCustomersToday(5),
                 'countries' => array_slice($countries['countries'], 0, 6),
             ];
+        } catch (UserError $e) {
+            // This admin group may not see calls: the call sections are left out.
         } catch (\Throwable $e) {
             $this->app->log('warning', 'Admin dashboard: call records unavailable', ['error' => $e->getMessage()]);
         }
@@ -145,21 +167,74 @@ final class AdminPanel
             ],
             'support' => ['waiting' => $this->app->support()->waiting()],
             'telegram' => $this->app->telegramEnabled(),
+            'online' => $this->can('user', 'r') ? $this->online() : null,
             'can' => $this->permissions(),
         ];
+    }
+
+    /**
+     * Who is in the customer panel right now: customers (with their account) and admins.
+     *
+     * @return array{customers:list<array<string,mixed>>, admins:list<array<string,mixed>>, today:int, window:int}
+     */
+    public function online(): array
+    {
+        $this->need('user', 'r', 'see customers');
+        $presence = $this->app->presence();
+        $rows = $presence->online();
+        $customers = [];
+        $admins = [];
+        $names = [];
+        foreach ($rows as $row) {
+            if ($row['admin']) {
+                $admins[] = ['username' => $row['username'], 'since' => $row['since'], 'last_seen' => $row['last_seen'], 'ip' => $row['ip'], 'device' => $row['device']];
+            } else {
+                $names[] = strtolower($row['username']);
+            }
+        }
+        if ($names !== []) {
+            $accounts = [];
+            $found = $this->rows('SELECT u.*' . $this->customers() . ' AND LOWER(u.username) IN (' . implode(',', array_fill(0, count($names), '?')) . ')', $names);
+            $this->loadLogins(array_column($found, 'id'));
+            foreach ($found as $account) {
+                $accounts[strtolower((string) $account['username'])] = $this->customerRow($account);
+            }
+            foreach ($rows as $row) {
+                $key = strtolower($row['username']);
+                if (!$row['admin'] && isset($accounts[$key])) {
+                    $customers[] = $accounts[$key] + ['since' => $row['since'], 'last_seen' => $row['last_seen'], 'ip' => $row['ip'], 'device' => $row['device']];
+                }
+            }
+        }
+
+        return ['customers' => $customers, 'admins' => $admins, 'today' => $presence->counts()['today'], 'window' => Presence::ONLINE];
     }
 
     // -------------------------------------------------------------- customers
 
     /**
-     * @param string $filter all, active, pending, blocked, low, linked or new
-     * @return array{customers:list<array<string,mixed>>, total:int, page:int, more:bool, low_threshold:float, can:array{block:bool,credit:bool}}
+     * WHERE parts for the customer list and its CSV, or null when the filter matches nobody.
+     *
+     * @return array{0:string, 1:list<mixed>}|null
      */
-    public function customersList(string $filter, string $search, int $page): array
+    private function listWhere(string $filter, string $search): ?array
     {
         $where = '';
         $params = [];
         switch ($filter) {
+            case 'online':
+                $online = [];
+                foreach ($this->app->presence()->online() as $row) {
+                    if (!$row['admin']) {
+                        $online[] = strtolower($row['username']);
+                    }
+                }
+                if ($online === []) {
+                    return null;
+                }
+                $where = ' AND LOWER(u.username) IN (' . implode(',', array_fill(0, count($online), '?')) . ')';
+                $params = $online;
+                break;
             case 'active':
                 $where = ' AND u.active = 1';
                 break;
@@ -180,7 +255,7 @@ final class AdminPanel
             case 'linked':
                 $linked = array_slice(array_keys($this->app->customers()->linkedAccounts()), 0, 2000);
                 if ($linked === []) {
-                    return ['customers' => [], 'total' => 0, 'page' => 0, 'more' => false, 'low_threshold' => $this->lowThreshold(), 'can' => $this->permissions()];
+                    return null;
                 }
                 $where = ' AND LOWER(u.username) IN (' . implode(',', array_fill(0, count($linked), '?')) . ')';
                 $params = array_merge($params, $linked);
@@ -193,9 +268,26 @@ final class AdminPanel
                 . " OR u.email LIKE ? ESCAPE '!' OR u.phone LIKE ? ESCAPE '!')";
             array_push($params, $like, $like, $like, $like, $like);
         }
+
+        return [$where, $params];
+    }
+
+    /**
+     * @param string $filter all, active, pending, blocked, low, linked, new or online
+     * @return array{customers:list<array<string,mixed>>, total:int, page:int, more:bool, low_threshold:float, can:array{block:bool,credit:bool}}
+     */
+    public function customersList(string $filter, string $search, int $page): array
+    {
+        $this->need('user', 'r', 'see customers');
+        $query = $this->listWhere($filter, $search);
+        if ($query === null) {
+            return ['customers' => [], 'total' => 0, 'page' => 0, 'more' => false, 'low_threshold' => $this->lowThreshold(), 'can' => $this->permissions()];
+        }
+        [$where, $params] = $query;
         $page = max(0, min(10000, $page));
         $total = (int) $this->value('SELECT COUNT(*)' . $this->customers() . $where, $params);
         $rows = $this->rows('SELECT u.*' . $this->customers() . $where . ' ORDER BY u.id DESC LIMIT ' . (self::PAGE + 1) . ' OFFSET ' . ($page * self::PAGE), $params);
+        $this->loadLogins(array_column(array_slice($rows, 0, self::PAGE), 'id'));
 
         return [
             'customers' => array_map([$this, 'customerRow'], array_slice($rows, 0, self::PAGE)),
@@ -281,8 +373,11 @@ final class AdminPanel
     private const CLEAR_MAX = 5000;
 
     /**
-     * Which accounts "set balances to 0" takes: blocked (inactive) accounts, or accounts with no calls and no top-ups
-     * for $days days (and older than that). Only positive balances.
+     * Which accounts "set balances to 0" takes, only positive balances:
+     *   blocked  blocked (inactive) accounts
+     *   idle     no calls and no top-ups for $days days (and older than that)
+     *   nologin  as idle, and also not logged in to the panel in that time (MagnusBilling's login log and this
+     *            panel's own visits). Customers who call are never taken, even if they never log in.
      *
      * @return array{where:string, params:list<string>, note:string}
      */
@@ -291,7 +386,7 @@ final class AdminPanel
         if ($kind === 'blocked') {
             return ['where' => ' AND u.credit > 0 AND (u.active = 0 OR u.active IS NULL)', 'params' => [], 'note' => 'balance cleared, inactive account'];
         }
-        if ($kind !== 'idle') {
+        if ($kind !== 'idle' && $kind !== 'nologin') {
             throw new UserError('bad_request', 'Choose which accounts.');
         }
         if ($days < 7 || $days > 3650) {
@@ -299,14 +394,36 @@ final class AdminPanel
         }
         $cutoff = date('Y-m-d', (int) strtotime((new CallLog($this->app, $this->magnus))->date() . ' -' . $days . ' days')) . ' 00:00:00';
 
-        return [
-            // lastuse is when the account last called; the call records and top-ups are checked too, to be safe.
-            'where' => ' AND u.credit > 0 AND u.creationdate < ? AND (u.lastuse IS NULL OR u.lastuse < ?)'
-                . ' AND NOT EXISTS (SELECT 1 FROM pkg_cdr c WHERE c.id_user = u.id AND c.starttime >= ?)'
-                . ' AND NOT EXISTS (SELECT 1 FROM pkg_refill r WHERE r.id_user = u.id AND r.credit > 0 AND r.date >= ?)',
-            'params' => [$cutoff, $cutoff, $cutoff, $cutoff],
-            'note' => 'balance cleared, no calls for ' . $days . ' days',
-        ];
+        // lastuse is when the account last called; the call records and top-ups are checked too, to be safe.
+        $where = ' AND u.credit > 0 AND u.creationdate < ? AND (u.lastuse IS NULL OR u.lastuse < ?)'
+            . ' AND NOT EXISTS (SELECT 1 FROM pkg_cdr c WHERE c.id_user = u.id AND c.starttime >= ?)'
+            . ' AND NOT EXISTS (SELECT 1 FROM pkg_refill r WHERE r.id_user = u.id AND r.credit > 0 AND r.date >= ?)';
+        $params = [$cutoff, $cutoff, $cutoff, $cutoff];
+        if ($kind === 'idle') {
+            return ['where' => $where, 'params' => $params, 'note' => 'balance cleared, no calls for ' . $days . ' days'];
+        }
+
+        // The login log must reach back far enough, or everyone would look like they never logged in.
+        try {
+            $first = (string) $this->value('SELECT MIN(date) FROM pkg_log WHERE id_log_actions = 1');
+        } catch (\Throwable $e) {
+            throw new UserError('no_history', 'MagnusBilling\'s login history could not be read, so this choice is not available.', 409);
+        }
+        if ($first === '' || $first > $cutoff) {
+            throw new UserError('no_history', 'MagnusBilling\'s login history only starts on ' . ($first !== '' ? substr($first, 0, 10) : 'today')
+                . ', so it cannot tell yet who has not logged in for ' . $days . ' days. Choose a shorter time or "No calls and no top-ups".', 409);
+        }
+        $where .= ' AND NOT EXISTS (SELECT 1 FROM pkg_log l WHERE l.id_user = u.id AND l.id_log_actions = 1 AND l.date >= ? AND l.description LIKE ?)';
+        array_push($params, $cutoff, self::LOGIN_LINE);
+        $visited = array_keys(array_filter($this->app->presence()->seenSince((int) strtotime($cutoff)), static function (array $row): bool {
+            return !$row['admin'];
+        }));
+        if ($visited !== []) {
+            $where .= ' AND LOWER(u.username) NOT IN (' . implode(',', array_fill(0, count($visited), '?')) . ')';
+            $params = array_merge($params, array_map('strval', $visited));
+        }
+
+        return ['where' => $where, 'params' => $params, 'note' => 'balance cleared, no login or calls for ' . $days . ' days'];
     }
 
     /**
@@ -320,10 +437,11 @@ final class AdminPanel
         $filter = $this->clearFilter($kind, $days);
         $sum = $this->rows('SELECT COUNT(*) AS n, SUM(u.credit) AS total' . $this->customers() . $filter['where'], $filter['params'])[0] ?? [];
         $rows = $this->rows('SELECT u.*' . $this->customers() . $filter['where'] . ' ORDER BY u.credit DESC, u.id LIMIT 50', $filter['params']);
+        $this->loadLogins(array_column($rows, 'id'));
 
         return [
             'kind' => $kind,
-            'days' => $kind === 'idle' ? $days : 0,
+            'days' => $kind === 'blocked' ? 0 : $days,
             'count' => (int) ($sum['n'] ?? 0),
             'total' => round((float) ($sum['total'] ?? 0), 2),
             'customers' => array_map([$this, 'customerRow'], $rows),
@@ -478,6 +596,173 @@ final class AdminPanel
         $rows = $this->rows('SELECT u.*' . $this->customers() . ' AND LOWER(u.username) = LOWER(?)', [trim($username)]);
 
         return $rows === [] ? null : $this->customerRow($rows[0]);
+    }
+
+    /**
+     * Everything about one customer for the customer card: the account, plan, SIP lines (with whether a phone is
+     * connected), the latest balance changes, call totals and the admins' private notes.
+     *
+     * @return array<string,mixed>
+     */
+    public function customerCard(int $id): array
+    {
+        $this->need('user', 'r', 'see customers');
+        $rows = $this->rows('SELECT u.*' . $this->customers() . ' AND u.id = ?', [$id]);
+        if ($rows === []) {
+            throw new UserError('not_found', 'Customer not found.', 404);
+        }
+        $this->loadLogins([$id]);
+        $customer = $this->customerRow($rows[0]);
+        $username = (string) $customer['username'];
+
+        $plan = '';
+        try {
+            $plan = (string) $this->value('SELECT name FROM pkg_plan WHERE id = ?', [(int) ($rows[0]['id_plan'] ?? 0)]);
+        } catch (\Throwable $e) {
+        }
+        $lines = [];
+        try {
+            foreach ($this->rows('SELECT name, callerid, regseconds, ipaddr, useragent FROM pkg_sip WHERE id_user = ? ORDER BY id LIMIT 20', [$id]) as $row) {
+                $online = (int) ($row['regseconds'] ?? 0) > time();
+                $lines[] = [
+                    'name' => (string) $row['name'],
+                    'callerid' => (string) ($row['callerid'] ?? ''),
+                    'online' => $online,
+                    'ip' => $online ? (string) ($row['ipaddr'] ?? '') : '',
+                    'phone' => $online ? substr((string) ($row['useragent'] ?? ''), 0, 60) : '',
+                ];
+            }
+        } catch (\Throwable $e) {
+        }
+        $refills = [];
+        try {
+            foreach ($this->rows('SELECT date, credit, description FROM pkg_refill WHERE id_user = ? ORDER BY id DESC LIMIT 8', [$id]) as $row) {
+                $refills[] = ['date' => substr((string) $row['date'], 0, 16), 'amount' => round((float) $row['credit'], 4), 'note' => substr((string) ($row['description'] ?? ''), 0, 120)];
+            }
+        } catch (\Throwable $e) {
+        }
+        $calls = null;
+        if ($this->can('call', 'r')) {
+            try {
+                $calls = (new CallLog($this->app, $this->magnus))->periods($username, true);
+            } catch (\Throwable $e) {
+            }
+        }
+        $presence = $this->seen[strtolower($username)] ?? null;
+
+        return [
+            'customer' => $customer,
+            'plan' => $plan,
+            'lines' => $lines,
+            'refills' => $refills,
+            'calls' => $calls,
+            'panel' => $presence === null ? null : ['since' => $presence['since'], 'last_seen' => $presence['last_seen'], 'ip' => $presence['ip'], 'device' => $presence['device'], 'online' => $presence['online']],
+            'note' => $this->note($username),
+            'can' => $this->permissions(),
+        ];
+    }
+
+    /** @return array{text:string, by:string, at:int}|null */
+    private function note(string $username): ?array
+    {
+        $note = json_decode((string) $this->app->db()->kvGet('note:' . strtolower($username)), true);
+
+        return is_array($note) && ($note['text'] ?? '') !== '' ? ['text' => (string) $note['text'], 'by' => (string) ($note['by'] ?? ''), 'at' => (int) ($note['at'] ?? 0)] : null;
+    }
+
+    /**
+     * Saves the admins' private note on a customer (empty text deletes it). Customers never see it.
+     *
+     * @return array{text:string, by:string, at:int}|null
+     */
+    public function saveNote(int $id, string $text): ?array
+    {
+        $this->need('user', 'u', 'change customer accounts');
+        $customer = $this->customer($id);
+        $text = trim((string) preg_replace('/[^\P{C}\n\t]/u', '', str_replace("\r", '', $text)));
+        if (strlen($text) > 2000) {
+            throw new UserError('too_long', 'Keep the note under 2000 characters.');
+        }
+        if (!$this->app->db()->rateLimit('panel_note:' . strtolower($this->admin), 60, 600)) {
+            throw new UserError('rate_limited', 'Too many changes. Please wait a few minutes.', 429);
+        }
+        $key = 'note:' . strtolower((string) $customer['username']);
+        $this->app->db()->kvSet($key, $text === '' ? null : (string) json_encode(['text' => $text, 'by' => $this->admin, 'at' => time()], JSON_UNESCAPED_UNICODE));
+        $this->app->log('info', $text === '' ? 'Panel admin deleted a customer note' : 'Panel admin saved a customer note', ['user' => $customer['username'], 'admin' => $this->admin]);
+
+        return $this->note((string) $customer['username']);
+    }
+
+    /**
+     * The customer list as CSV rows (header first), at most 20000 customers.
+     *
+     * @return \Generator<int, list<string>>
+     */
+    public function exportCustomers(string $filter, string $search): \Generator
+    {
+        $this->need('user', 'r', 'see customers');
+        yield ['Username', 'Name', 'Email', 'Phone', 'Status', 'Balance', 'Created', 'Last call', 'Last login', 'Telegram', 'Call records', 'In panel now'];
+        $query = $this->listWhere($filter, $search);
+        if ($query === null) {
+            return;
+        }
+        [$where, $params] = $query;
+        for ($offset = 0; $offset < 20000; $offset += 500) {
+            $rows = $this->rows('SELECT u.*' . $this->customers() . $where . ' ORDER BY u.id LIMIT 500 OFFSET ' . $offset, $params);
+            $this->loadLogins(array_column($rows, 'id'));
+            foreach ($rows as $row) {
+                $c = $this->customerRow($row);
+                yield [$c['username'], $c['name'], $c['email'], $c['phone'], $c['status'], number_format((float) $c['credit'], 2, '.', ''),
+                    $c['created'], $c['last_call'], $c['last_login'], $c['telegram'] > 0 ? 'yes' : 'no', $c['cdr'] ? 'on' : 'off', $c['online'] ? 'yes' : 'no'];
+            }
+            if (count($rows) < 500) {
+                return;
+            }
+        }
+    }
+
+    // --------------------------------------------------------------- activity
+
+    /**
+     * What admins changed (from the panel and the bot), newest first, 50 at a time.
+     *
+     * @return array{entries:list<array<string,mixed>>, more:bool}
+     */
+    public function activity(string $search, int $before): array
+    {
+        $this->need('logusers', 'r', 'see the activity list');
+        $db = $this->app->db();
+        $where = ' WHERE 1 = 1';
+        $params = [];
+        $search = trim($search);
+        if ($search !== '') {
+            $like = Support::like(substr($search, 0, 60));
+            $where .= " AND (actor LIKE ? ESCAPE '!' OR target LIKE ? ESCAPE '!' OR action LIKE ? ESCAPE '!')";
+            array_push($params, $like, $like, $like);
+        }
+        if ($before > 0) {
+            $where .= ' AND at < ?';
+            $params[] = $before;
+        }
+        $rows = $db->all('SELECT at, actor, action, target, detail FROM ' . $db->table('audit') . $where . ' ORDER BY at DESC, id DESC LIMIT 51', $params);
+        $entries = [];
+        foreach (array_slice($rows, 0, 50) as $row) {
+            $detail = [];
+            foreach ((array) json_decode((string) ($row['detail'] ?? ''), true) as $key => $value) {
+                if (is_scalar($value) && (string) $value !== '' && (string) $value !== (string) ($row['target'] ?? '')) {
+                    $detail[] = str_replace('_', ' ', (string) $key) . ': ' . (is_bool($value) ? ($value ? 'yes' : 'no') : substr((string) $value, 0, 80));
+                }
+            }
+            $entries[] = [
+                'at' => (int) $row['at'],
+                'actor' => (string) $row['actor'],
+                'action' => (string) $row['action'],
+                'target' => (string) ($row['target'] ?? ''),
+                'detail' => implode(' · ', array_slice($detail, 0, 6)),
+            ];
+        }
+
+        return ['entries' => $entries, 'more' => count($rows) > 50];
     }
 
     // ------------------------------------------------------------------ inbox
@@ -738,6 +1023,7 @@ final class AdminPanel
      */
     public function calls(bool $failed, string $username, int $before, string $number): array
     {
+        $this->need('call', 'r', 'see call records');
         $log = new CallLog($this->app, $this->magnus);
         $page = $log->recent($failed, $username, max(0, $before), 25, $number);
         $recordings = [];
@@ -803,6 +1089,14 @@ final class AdminPanel
             return $value === '' || strpos($value, '0000') === 0 ? '' : substr($value, 0, 16);
         };
         $username = (string) $row['username'];
+        if ($this->seen === null) {
+            try {
+                $this->seen = $this->app->presence()->seenSince(time() - 400 * 86400);
+            } catch (\Throwable $e) {
+                $this->seen = [];
+            }
+        }
+        $seen = $this->seen[strtolower($username)] ?? null;
 
         return [
             'id' => (int) $row['id'],
@@ -816,7 +1110,31 @@ final class AdminPanel
             'last_call' => $date($row['lastuse'] ?? ''),
             'telegram' => $this->linked[strtolower($username)] ?? 0,
             'cdr' => $this->app->customers()->cdrAccess($username),
+            'last_login' => $this->logins[(int) $row['id']] ?? '',
+            'online' => !empty($seen['online']),
+            'seen' => (int) ($seen['last_seen'] ?? 0),
         ];
+    }
+
+    /**
+     * Fills the last panel login (MagnusBilling's login log) of these accounts, for customerRow().
+     *
+     * @param array<int|string> $ids
+     */
+    private function loadLogins(array $ids): void
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
+        if ($ids === []) {
+            return;
+        }
+        try {
+            foreach ($this->rows('SELECT id_user, MAX(date) AS d FROM pkg_log WHERE id_log_actions = 1 AND description LIKE ? AND id_user IN ('
+                . implode(',', array_fill(0, count($ids), '?')) . ') GROUP BY id_user', array_merge([self::LOGIN_LINE], $ids)) as $row) {
+                $this->logins[(int) $row['id_user']] = substr((string) $row['d'], 0, 16);
+            }
+        } catch (\Throwable $e) {
+            // No login log on this MagnusBilling: the column stays empty.
+        }
     }
 
     /**

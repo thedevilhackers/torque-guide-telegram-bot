@@ -371,6 +371,35 @@ final class Database
             error VARCHAR(300) NULL,
             updated_at BIGINT NOT NULL
         )' . $suffix);
+        // Who is in the customer panel right now (Presence): one row per account.
+        $this->pdo->exec('CREATE TABLE IF NOT EXISTS ' . $this->table('panel_seen') . ' (
+            ukey VARCHAR(100) NOT NULL PRIMARY KEY,
+            username VARCHAR(100) NOT NULL,
+            id_user INTEGER NOT NULL,
+            is_admin INTEGER NOT NULL,
+            since BIGINT NOT NULL,
+            last_seen BIGINT NOT NULL,
+            left_at BIGINT NOT NULL,
+            ip VARCHAR(45) NULL,
+            device VARCHAR(60) NULL
+        )' . $suffix);
+        // What admins changed, from the panel and the bot (the panel's 🧾 Activity tab).
+        $this->pdo->exec('CREATE TABLE IF NOT EXISTS ' . $this->table('audit') . ' (
+            id VARCHAR(24) NOT NULL PRIMARY KEY,
+            at BIGINT NOT NULL,
+            actor VARCHAR(100) NOT NULL,
+            action VARCHAR(200) NOT NULL,
+            target VARCHAR(100) NULL,
+            detail TEXT NULL
+        )' . $suffix);
+        if ($this->kvGet('schema:audit_idx') === null) {
+            try {
+                $this->pdo->exec('CREATE INDEX ' . $this->table('audit') . '_at ON ' . $this->table('audit') . ' (at)');
+            } catch (\PDOException $e) {
+                // already there
+            }
+            $this->kvSet('schema:audit_idx', '1');
+        }
         if ($this->kvGet('schema:support_idx') === null) {
             foreach (['messages' => 'thread', 'outbox' => 'status'] as $table => $column) {
                 try {

@@ -13,9 +13,11 @@
  *             ?tab=inbox     support conversations from the panel and Telegram
  *             ?tab=send      message one customer, all customers, low-balance customers or every bot user
  *             ?tab=calls     every customer's calls
+ *             ?tab=activity  what admins changed (panel and bot)
  * POST actions activate_telegram / activation_status: the website's sign-up page (account activation in Telegram)
  * ?rec=<call id>&t=<token>          a call recording
  * ?export=calls&t=<token>[&user=]   calls of the last 30 days as CSV
+ * ?export=customers&t=<token>[&filter=&q=]   the admin customer list as CSV
  * ?ping=1                           health check used by the installer
  *
  * It must be opened on the same domain as the panel, so the browser sends the panel's login cookie.
@@ -63,6 +65,9 @@ if (!$isPost && (isset($_GET['rec']) || isset($_GET['export']))) {
         $panel = new Panel($app, $session);
         $panel->checkCsrf(isset($_GET['t']) ? (string) $_GET['t'] : null);
         if (isset($_GET['rec'])) {
+            if (!$app->db()->rateLimit('panel_rec:' . $session['id_user'], 120, 600)) {
+                $fail(429, 'Too many recordings opened. Please wait a few minutes.');
+            }
             $file = $panel->recording((int) $_GET['rec']);
             if ($file === null) {
                 $fail(404, 'There is no recording of this call.');
@@ -79,6 +84,27 @@ if (!$isPost && (isset($_GET['rec']) || isset($_GET['export']))) {
             if ($audio['temporary']) {
                 @unlink($audio['path']);
             }
+            exit;
+        }
+        if ((string) $_GET['export'] === 'customers') {
+            $rows = $panel->admin()->exportCustomers(substr((string) ($_GET['filter'] ?? ''), 0, 20), substr((string) ($_GET['q'] ?? ''), 0, 60));
+            if (!$app->db()->rateLimit('panel_export:' . $session['id_user'], 10, 600)) {
+                $fail(429, 'Too many downloads. Please wait a few minutes.');
+            }
+            @set_time_limit(300);
+            $first = $rows->current(); // checks the admin's rights before anything is sent
+            header('Content-Type: text/csv; charset=utf-8');
+            header('Content-Disposition: attachment; filename="customers-' . date('Y-m-d') . '.csv"');
+            header('Cache-Control: no-store');
+            $out = fopen('php://output', 'wb');
+            for (; $rows->valid(); $rows->next()) {
+                fputcsv($out, array_map(static function ($cell): string {
+                    $cell = (string) $cell;
+
+                    return preg_match('/^[=+\-@\t\r]/', $cell) ? "'" . $cell : $cell; // never a spreadsheet formula
+                }, $rows->current()), ',', '"', '');
+            }
+            fclose($out);
             exit;
         }
         // CSV of the last 30 days of answered calls.
@@ -133,6 +159,9 @@ if ($isPost) {
         $panel = new Panel($app, $session);
         $panel->checkCsrf(Web::header('X-CSRF-Token'));
         $input = Web::input();
+        if (($input['action'] ?? '') !== 'logout') {
+            $panel->seen(Web::clientIp($app), (string) ($_SERVER['HTTP_USER_AGENT'] ?? ''));
+        }
         $str = static function (string $key) use ($input): string {
             return is_scalar($input[$key] ?? null) ? (string) $input[$key] : '';
         };
@@ -191,6 +220,21 @@ if ($isPost) {
             case 'sip_secret':
                 $result = ['secret' => $panel->sipSecret($int('id'))];
                 break;
+            case 'ping':
+                // The open page says it is still there (who is online), and gets the support badge back.
+                $result = ['ok' => true];
+                break;
+            case 'logout':
+                $panel->leave();
+                $result = [];
+                break;
+            case 'alert_set':
+                $result = $panel->setAlert($str('level'));
+                break;
+            case 'password':
+                $panel->changePassword($str('current'), $str('new'));
+                $result = ['changed' => true];
+                break;
 
             // -------------------------------------------------------- admin
             case 'dashboard':
@@ -213,6 +257,18 @@ if ($isPost) {
                 break;
             case 'clear_more':
                 $result = $panel->admin()->clearMore($str('job'));
+                break;
+            case 'online':
+                $result = $panel->admin()->online();
+                break;
+            case 'customer_card':
+                $result = $panel->admin()->customerCard($int('id'));
+                break;
+            case 'note_save':
+                $result = ['note' => $panel->admin()->saveNote($int('id'), $str('text'))];
+                break;
+            case 'activity':
+                $result = $panel->admin()->activity($str('q'), $int('before'));
                 break;
             case 'user_cdr':
                 $result = $panel->admin()->setCallRecords($int('id'), !empty($input['on']));
@@ -276,7 +332,8 @@ if ($session === null && $siteLogin !== '' && strtolower((string) Web::header('S
     exit;
 }
 
-Web::securityHeaders();
+$nonce = Web::nonce();
+Web::securityHeaders($nonce);
 header('Content-Type: text/html; charset=utf-8');
 header('Cache-Control: no-store');
 
@@ -292,6 +349,7 @@ if ($session !== null) {
     try {
         $panel = new Panel($app, $session);
         $view = $panel->overview();
+        $panel->seen(Web::clientIp($app), (string) ($_SERVER['HTTP_USER_AGENT'] ?? ''));
     } catch (UserError $ex) {
         $error = $ex->getMessage();
     } catch (\Throwable $ex) {
@@ -302,9 +360,17 @@ if ($session !== null) {
 $isAdmin = $panel !== null && $panel->isAdmin();
 
 $customerTabs = ['home' => '🏠 Home', 'calls' => '📞 Calls', 'sip' => '☎️ SIP lines', 'support' => '💬 Support', 'topup' => '💳 Top up', 'security' => '🔐 Telegram & security'];
-$adminTabs = ['dash' => '📊 Dashboard', 'users' => '👥 Customers', 'inbox' => '💬 Inbox', 'send' => '📣 Send message', 'calls' => '📞 Calls', 'security' => '🔐 Security'];
+$adminTabs = ['dash' => '📊 Dashboard', 'users' => '👥 Customers', 'inbox' => '💬 Inbox', 'send' => '📣 Send message', 'calls' => '📞 Calls', 'activity' => '🧾 Activity', 'security' => '🔐 Security'];
 $tab = (string) ($_GET['tab'] ?? 'home');
+$can = [];
 if ($isAdmin) {
+    // Only what the admin's MagnusBilling group may see.
+    $can = $panel->admin()->permissions();
+    foreach (['users' => 'users', 'calls' => 'calls', 'activity' => 'activity'] as $key => $right) {
+        if (empty($can[$right])) {
+            unset($adminTabs[$key]);
+        }
+    }
     $tab = ['home' => 'dash', 'support' => 'inbox'][$tab] ?? $tab;
     $tab = isset($adminTabs[$tab]) || $tab === 'topup' ? $tab : 'dash';
     $tabs = $adminTabs;
@@ -332,6 +398,8 @@ $client = [
     'bot' => $bot,
     'user' => substr(trim((string) ($_GET['user'] ?? '')), 0, 100),
     'thread' => substr(trim((string) ($_GET['thread'] ?? '')), 0, 110),
+    'can' => $can,
+    'alert' => $view !== null ? $view['alert'] : null,
 ];
 $presets = array_values(array_filter(array_map('floatval', (array) $pay['presets']), static function (float $v) use ($pay): bool {
     return $v >= (float) $pay['min_amount'] && $v <= (float) $pay['max_amount'];
@@ -366,11 +434,11 @@ $client['login'] = $siteLogin !== '' ? $siteLogin : $magnusPath;
     <meta name="robots" content="noindex">
     <meta name="theme-color" content="<?= $e($themeColor) ?>">
     <title><?= $e($title) ?> · <?= $e($brand) ?></title>
-    <script>if (window.top !== window.self) document.documentElement.className += ' framed';</script>
+    <script nonce="<?= $e($nonce) ?>">if (window.top !== window.self) document.documentElement.className += ' framed';</script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=<?= Settings::THEME_FONTS[$theme] ?>&display=swap">
-    <link rel="stylesheet" href="panel.css?v=8">
+    <link rel="stylesheet" href="panel.css?v=9">
 </head>
 <body>
 <div class="backdrop" aria-hidden="true"></div>
@@ -448,6 +516,13 @@ $client['login'] = $siteLogin !== '' ? $siteLogin : $magnusPath;
         <?php endif; ?>
 
         <?php if ($tab === 'home'): ?>
+            <?php $credit = (float) str_replace(',', '', (string) $view['credit']); $level = (float) $view['alert']['level']; ?>
+            <?php if ($level > 0 && $credit < $level): ?>
+                <section class="card lowbal">
+                    <div><h2>⚠️ Your balance is low</h2><p class="muted small">You have <?= $e($pay['currency_symbol'] . $view['credit']) ?> left, below your alert level of <?= $e($pay['currency_symbol'] . number_format($level, 2)) ?>. Calls stop when it runs out.</p></div>
+                    <a class="btn" href="?tab=topup">Top up now</a>
+                </section>
+            <?php endif; ?>
             <section class="tiles">
                 <a class="tile" href="?tab=topup"><span class="ico">💳</span><b>Top up</b><small>Add credit with crypto</small></a>
                 <?php if (!empty($view['cdr'])): ?>
@@ -561,11 +636,12 @@ $client['login'] = $siteLogin !== '' ? $siteLogin : $magnusPath;
             <section class="card">
                 <div class="toolbar">
                     <div class="seg scroll" role="group" aria-label="Filter">
-                        <?php foreach (['all' => 'All', 'active' => 'Active', 'pending' => 'Pending', 'blocked' => 'Blocked', 'low' => 'Low balance', 'linked' => 'Telegram', 'new' => 'New (7 days)'] as $key => $label): ?>
+                        <?php foreach (['all' => 'All', 'online' => '🟢 In panel now', 'active' => 'Active', 'pending' => 'Pending', 'blocked' => 'Blocked', 'low' => 'Low balance', 'linked' => 'Telegram', 'new' => 'New (7 days)'] as $key => $label): ?>
                             <button type="button" data-filter="<?= $e($key) ?>" class="<?= $key === 'all' ? 'on' : '' ?>"><?= $e($label) ?></button>
                         <?php endforeach; ?>
                     </div>
                     <input type="search" id="user-search" placeholder="Username, name, email or phone" aria-label="Search customers">
+                    <a class="btn light" id="user-csv" href="#">⬇ CSV</a>
                 </div>
                 <p class="muted small" id="user-total"></p>
                 <div class="users" id="user-rows"></div>
@@ -587,6 +663,10 @@ $client['login'] = $siteLogin !== '' ? $siteLogin : $magnusPath;
                                 <select id="clear-days" aria-label="Days without calls or top-ups">
                                     <?php foreach ([30, 60, 90, 180, 365] as $d): ?><option value="<?= $d ?>"<?= $d === 90 ? ' selected' : '' ?>><?= $d ?> days</option><?php endforeach; ?>
                                 </select></b><small>Any status. Accounts newer than that are left alone</small></span></label>
+                            <label><input type="radio" name="clear-kind" value="nologin"> <span><b>Not logged in for
+                                <select id="clear-days-login" aria-label="Days without logging in">
+                                    <?php foreach ([30, 60, 90, 180, 365] as $d): ?><option value="<?= $d ?>"<?= $d === 90 ? ' selected' : '' ?>><?= $d ?> days</option><?php endforeach; ?>
+                                </select></b><small>No panel login, no calls and no top-ups in that time. Customers who call are always kept, even if they never log in</small></span></label>
                         </fieldset>
                         <button class="btn light" type="submit" id="clear-check">Check which accounts</button>
                     </form>
@@ -698,6 +778,17 @@ $client['login'] = $siteLogin !== '' ? $siteLogin : $magnusPath;
                 <p class="msg" id="calls-msg" role="status" hidden></p>
             </section>
 
+        <?php elseif ($tab === 'activity'): ?>
+            <section class="card">
+                <p class="muted small">Every change made by admins in this panel and in the Telegram bot: credit, blocks, call records, messages, notes, passwords. Newest first, kept for a year.</p>
+                <div class="toolbar">
+                    <input type="search" id="act-search" placeholder="Admin, customer or action" aria-label="Search the activity">
+                </div>
+                <ul class="activity" id="act-rows"><li class="muted small">Loading…</li></ul>
+                <button type="button" id="act-more" class="btn light wide" hidden>Load older</button>
+                <p class="msg" id="act-msg" role="status" hidden></p>
+            </section>
+
         <?php elseif ($tab === 'topup'): ?>
             <section class="card">
                 <h2>Add credit</h2>
@@ -806,6 +897,35 @@ $client['login'] = $siteLogin !== '' ? $siteLogin : $magnusPath;
                 </section>
             <?php endif; ?>
 
+            <?php if (!$isAdmin): ?>
+                <section class="card" id="alert">
+                    <div class="row"><h2>🔔 Low-balance alert</h2><span class="badge <?= $view['alert']['level'] > 0 ? 'ok' : '' ?>" id="alert-badge"><?= $view['alert']['level'] > 0 ? 'On' : 'Off' ?></span></div>
+                    <p class="muted">We warn you <?= $view['telegram']['enabled'] ? 'in Telegram and ' : '' ?>on your Home page when your balance drops below:</p>
+                    <div class="seg" role="group" aria-label="Alert level" id="alert-levels">
+                        <?php foreach ($view['alert']['options'] as $option): ?>
+                            <button type="button" data-level="<?= (int) $option ?>" class="<?= (float) $option === (float) $view['alert']['level'] ? 'on' : '' ?>"><?= $option === 0 ? 'Off' : $e($pay['currency_symbol'] . $option) ?></button>
+                        <?php endforeach; ?>
+                    </div>
+                    <?php if ($view['telegram']['enabled'] && $view['telegram']['linked'] === 0): ?>
+                        <p class="small muted">Connect Telegram above to get the alert on your phone.</p>
+                    <?php endif; ?>
+                    <p class="msg" id="alert-msg" role="status" hidden></p>
+                </section>
+            <?php endif; ?>
+
+            <section class="card" id="password">
+                <h2>🔑 Change password</h2>
+                <p class="muted">For logging in to this panel. Your SIP line passwords do not change.</p>
+                <form id="pw-form" class="pw-form" autocomplete="on">
+                    <input type="text" name="username" value="<?= $e($view['username']) ?>" autocomplete="username" hidden>
+                    <label class="field"><span>Current password</span><input type="password" id="pw-current" autocomplete="current-password" required maxlength="100"></label>
+                    <label class="field"><span>New password</span><input type="password" id="pw-new" autocomplete="new-password" required minlength="6" maxlength="30"><small class="muted">6 to 30 characters, no spaces or quotes</small></label>
+                    <label class="field"><span>New password again</span><input type="password" id="pw-again" autocomplete="new-password" required minlength="6" maxlength="30"></label>
+                    <button class="btn" type="submit" id="pw-save">Change password</button>
+                </form>
+                <p class="msg" id="pw-msg" role="status" hidden></p>
+            </section>
+
             <section class="card" id="twostep">
                 <div class="row">
                     <h2>Two-step login</h2>
@@ -853,7 +973,7 @@ $client['login'] = $siteLogin !== '' ? $siteLogin : $magnusPath;
 </main>
 <script type="application/json" id="panel-config"><?= json_encode($client, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
 <script src="qrcode.js?v=1.4.4"></script>
-<script src="panel.js?v=5"></script>
-<script src="panel-app.js?v=5"></script>
+<script src="panel.js?v=6"></script>
+<script src="panel-app.js?v=6"></script>
 </body>
 </html>

@@ -39,18 +39,27 @@ final class Totp
      */
     public static function verify(string $secret, string $code, int $window = 1, ?int $now = null): bool
     {
+        return self::match($secret, $code, $window, $now) !== null;
+    }
+
+    /**
+     * Like verify(), but returns the 30-second step the code belongs to (null when wrong), so a caller can refuse a
+     * code that was already used.
+     */
+    public static function match(string $secret, string $code, int $window = 1, ?int $now = null): ?int
+    {
         $code = preg_replace('/\s+/', '', $code) ?? '';
         if (!preg_match('/^\d{6}$/', $code) || strlen(self::base32Decode($secret)) < 10) {
-            return false;
+            return null;
         }
         $slice = intdiv($now ?? time(), 30);
         for ($i = -$window; $i <= $window; $i++) {
             if (hash_equals(self::code($secret, $slice + $i), $code)) {
-                return true;
+                return $slice + $i;
             }
         }
 
-        return false;
+        return null;
     }
 
     /** otpauth:// link for authenticator apps (shown as a QR code). */

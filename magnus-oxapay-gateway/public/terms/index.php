@@ -23,7 +23,7 @@ if ($fullPage === '' || !is_readable($fullPage)) {
     $fullPage = __DIR__ . '/terms.html';
 }
 if (is_readable($fullPage) && stripos((string) file_get_contents($fullPage, false, null, 0, 2048), '<html') !== false) {
-    Web::securityHeaders();
+    Web::securityHeaders('', false);
     header('Content-Type: text/html; charset=utf-8');
     readfile($fullPage);
     exit;

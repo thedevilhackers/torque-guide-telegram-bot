@@ -112,6 +112,6 @@ $logo = static function () use ($site, $theme): void {
         </footer>
     </main>
 <script type="application/json" id="gateway-config"><?= json_encode($public, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
-<script src="<?= Web::e($assetBase) ?>assets/app.js?v=6" defer></script>
+<script src="<?= Web::e($assetBase) ?>assets/app.js?v=7" defer></script>
 </body>
 </html>

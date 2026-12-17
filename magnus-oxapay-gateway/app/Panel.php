@@ -187,7 +187,95 @@ final class Panel
             'support_unread' => $this->app->support()->unread(Support::key((string) $user['username']), 'out'),
             'notices' => $this->app->support()->notices((string) $user['username']),
             'cdr' => $this->app->customers()->cdrAccess((string) $user['username']),
+            'alert' => $this->alert(),
         ];
+    }
+
+    // ------------------------------------------------------------- presence
+
+    /**
+     * Notes that this account is using the panel (admins see who is online). Never stops the page.
+     */
+    public function seen(string $ip, string $agent): void
+    {
+        try {
+            $this->app->presence()->touch($this->session, $ip, $agent);
+        } catch (\Throwable $e) {
+        }
+    }
+
+    /** Log out pressed: the account is no longer shown as online. */
+    public function leave(): void
+    {
+        try {
+            $this->app->presence()->leave($this->session['username']);
+        } catch (\Throwable $e) {
+        }
+    }
+
+    // ------------------------------------------------------- low-balance alert
+
+    /** The amounts a customer can choose for their low-balance alert (0 = off). */
+    public const ALERT_LEVELS = [0, 1, 2, 5, 10, 20, 50, 100];
+
+    /**
+     * The customer's own low-balance alert: the level (their choice, else payments.low_balance) and whether
+     * Telegram is connected to receive it.
+     *
+     * @return array{level:float, own:bool, default:float, options:list<int>}
+     */
+    public function alert(): array
+    {
+        $default = (float) ($this->app->config['payments']['low_balance'] ?? 0);
+        $own = $this->app->db()->kvGet('lowbal_level:' . strtolower($this->session['username']));
+
+        return [
+            'level' => $own !== null ? (float) $own : $default,
+            'own' => $own !== null,
+            'default' => $default,
+            'options' => self::ALERT_LEVELS,
+        ];
+    }
+
+    /**
+     * @return array{level:float, own:bool, default:float, options:list<int>}
+     */
+    public function setAlert(string $level): array
+    {
+        $this->limit('panel_alert', 20, 600, 'Too many changes. Please wait a few minutes.');
+        if (!is_numeric($level) || !in_array((int) $level, self::ALERT_LEVELS, true) || (float) $level !== (float) (int) $level) {
+            throw new UserError('bad_request', 'Choose one of the amounts.');
+        }
+        $username = $this->username();
+        $db = $this->app->db();
+        $db->kvSet('lowbal_level:' . strtolower($username), (string) (int) $level);
+        $db->kvSet('lowbal:' . strtolower($username), null); // alert again at the new level
+
+        return $this->alert();
+    }
+
+    // -------------------------------------------------------------- password
+
+    /**
+     * Changes the panel password after checking the current one. The SIP password does not change.
+     */
+    public function changePassword(string $current, string $new): void
+    {
+        $this->limit('panel_pw', 5, 900, 'Too many attempts. Please wait 15 minutes and try again.');
+        $user = $this->account();
+        $stored = (string) ($this->magnus->password((int) $user['id']) ?? '');
+        $current = trim($current);
+        $ok = $stored !== '' && $current !== '' && (hash_equals($stored, $current)
+            || (preg_match('/^[a-f0-9]{40}$/i', $stored) === 1 && hash_equals(strtolower($stored), sha1($current))));
+        if (!$ok) {
+            usleep(300000);
+            throw new UserError('wrong_password', 'Your current password is not right.');
+        }
+        if (trim($new) === $current) {
+            throw new UserError('invalid_password', 'Choose a password that is different from the current one.');
+        }
+        $this->app->adminTools()->resetPanelPassword($user, $new, 'customer (panel)');
+        $this->user = null;
     }
 
     // ------------------------------------------------------------------ calls
@@ -198,7 +286,11 @@ final class Panel
      */
     public function callsAllowed(): bool
     {
-        return $this->isAdmin() || $this->app->customers()->cdrAccess($this->username());
+        if ($this->isAdmin()) {
+            return $this->admin()->can('call', 'r');
+        }
+
+        return $this->app->customers()->cdrAccess($this->username());
     }
 
     private function needCalls(): void
@@ -272,7 +364,9 @@ final class Panel
     {
         $log = new CallLog($this->app, $this->magnus);
         if ($this->isAdmin()) {
-            $this->account();
+            if (!$this->admin()->can('call', 'r')) {
+                return null;
+            }
             $call = $log->answered($callId);
         } else {
             $username = $this->username();
@@ -515,7 +609,7 @@ final class Panel
         if (!is_array($pending) || (int) ($pending['expires'] ?? 0) < time() || empty($pending['secret'])) {
             throw new UserError('setup_expired', 'The setup expired. Start again.');
         }
-        if (!Totp::verify((string) $pending['secret'], $code)) {
+        if (!$this->codeOnce((string) $pending['secret'], $code)) {
             throw new UserError('invalid_code', 'That code is not right. Check the time on your phone and try the newest code.');
         }
         $this->magnus->setTwoStep($this->session['id_user'], (string) $pending['secret']);
@@ -530,8 +624,8 @@ final class Panel
         if (!$this->twoStepOn()) {
             return;
         }
-        if (!Totp::verify((string) $this->account()['google_authenticator_key'], $code)) {
-            throw new UserError('invalid_code', 'That code is not right. Enter the current code from your authenticator app.');
+        if (!$this->codeOnce((string) $this->account()['google_authenticator_key'], $code)) {
+            throw new UserError('invalid_code', 'That code is not right, or it was already used. Enter the newest code from your authenticator app.');
         }
         $this->magnus->setTwoStep($this->session['id_user'], '');
         $this->user = null;
@@ -539,6 +633,26 @@ final class Panel
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /**
+     * Checks a two-step code and remembers it, so the same code (seen over someone's shoulder, or sent twice)
+     * cannot be used again.
+     */
+    private function codeOnce(string $secret, string $code): bool
+    {
+        $slice = Totp::match($secret, $code);
+        if ($slice === null) {
+            return false;
+        }
+        $db = $this->app->db();
+        $key = 'panel2fa_used:' . $this->session['id_user'];
+        if ($slice <= (int) $db->kvGet($key)) {
+            return false;
+        }
+        $db->kvSet($key, (string) $slice);
+
+        return true;
+    }
 
     private function setupKey(): string
     {

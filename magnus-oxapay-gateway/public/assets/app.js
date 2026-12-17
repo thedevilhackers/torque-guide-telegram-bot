@@ -242,7 +242,7 @@
                 ref: referral(),
                 email: email ? email.value.trim() : ''
             }).then(function (res) {
-                if (res.ok && res.data && res.data.payment_url) {
+                if (res.ok && res.data && /^https:\/\//i.test(String(res.data.payment_url || ''))) {
                     submit.querySelector('.btn-label').textContent = 'Redirecting to OxaPay…';
                     window.location.href = res.data.payment_url;
                     return;

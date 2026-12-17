@@ -72,37 +72,46 @@ final class Cron
         return $this->app->telegramEnabled();
     }
 
+    /**
+     * Telegram alert when a linked account's balance drops below its alert level: the level the customer chose in
+     * the panel, else payments.low_balance. Once per drop; again after the balance went back up.
+     * Every linked account is checked (straight from MagnusBilling's database); without database access, 150 a run
+     * through the API, taking turns.
+     */
     public function lowBalance(): string
     {
-        $threshold = (float) ($this->app->config['payments']['low_balance'] ?? 0);
-        if ($threshold <= 0 || !$this->telegram()) {
+        $default = (float) ($this->app->config['payments']['low_balance'] ?? 0);
+        if (!$this->telegram()) {
             return 'off';
         }
         $db = $this->app->db();
         $customers = $this->app->customers();
-        $usernames = [];
-        foreach ($customers->linked(100) as $row) {
-            if (!$row['blocked']) {
-                $usernames[strtolower((string) $row['magnus_username'])] = (string) $row['magnus_username'];
-            }
+        $levels = [];
+        foreach ($db->all('SELECT k, v FROM ' . $db->table('kv') . " WHERE k LIKE 'lowbal_level:%'") as $row) {
+            $levels[substr((string) $row['k'], 13)] = (float) $row['v'];
         }
+        if ($default <= 0 && array_filter($levels) === []) {
+            return 'off';
+        }
+        $linked = array_keys($customers->linkedAccounts());
+        $balances = $this->balances($linked);
+
         $alerted = 0;
-        foreach ($usernames as $key => $username) {
-            $user = $this->app->magnus()->findUser($username);
-            if ($user === null) {
-                continue;
-            }
-            $credit = (float) ($user['credit'] ?? 0);
+        foreach ($balances as $key => $user) {
+            $level = $levels[$key] ?? $default;
+            $credit = (float) $user['credit'];
             $flag = 'lowbal:' . $key;
-            if ($credit >= $threshold) {
-                $db->kvSet($flag, null);
+            if ($level <= 0 || $credit >= $level || (int) ($user['active'] ?? 1) !== 1) {
+                if ($db->kvGet($flag) !== null) {
+                    $db->kvSet($flag, null);
+                }
                 continue;
             }
             if ($db->kvGet($flag) !== null) {
                 continue;
             }
             $db->kvSet($flag, number_format($credit, 2, '.', ''));
-            foreach ($customers->chatsForUsername($username) as $chat) {
+            foreach ($customers->chatsForUsername((string) $user['username']) as $chat) {
                 try {
                     $this->app->bot()->lowBalanceAlert($chat, (string) $user['username'], $credit);
                     $alerted++;
@@ -114,7 +123,51 @@ final class Cron
             }
         }
 
-        return count($usernames) . ' linked accounts checked, ' . $alerted . ' alerts sent';
+        return count($balances) . ' linked accounts checked, ' . $alerted . ' alerts sent';
+    }
+
+    /**
+     * Balance and status of these accounts (lower-case usernames), keyed the same way.
+     *
+     * @param string[] $usernames
+     * @return array<string, array{username:string, credit:float, active:int}>
+     */
+    private function balances(array $usernames): array
+    {
+        $out = [];
+        if ($usernames === []) {
+            return $out;
+        }
+        try {
+            $pdo = (new MagnusDb($this->app))->pdo();
+            foreach (array_chunk($usernames, 500) as $chunk) {
+                $stmt = $pdo->prepare('SELECT username, credit, active FROM pkg_user WHERE LOWER(username) IN (' . implode(',', array_fill(0, count($chunk), '?')) . ')');
+                $stmt->execute($chunk);
+                foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+                    $out[strtolower((string) $row['username'])] = ['username' => (string) $row['username'], 'credit' => (float) $row['credit'], 'active' => (int) $row['active']];
+                }
+            }
+
+            return $out;
+        } catch (\Throwable $e) {
+            // No database access from here: ask the API, 150 accounts a run, taking turns.
+        }
+        $db = $this->app->db();
+        sort($usernames);
+        $start = (int) $db->kvGet('lowbal_offset');
+        if ($start >= count($usernames)) {
+            $start = 0;
+        }
+        $batch = array_slice($usernames, $start, 150);
+        $db->kvSet('lowbal_offset', (string) ($start + count($batch)));
+        foreach ($batch as $username) {
+            $user = $this->app->magnus()->findUser($username);
+            if ($user !== null) {
+                $out[strtolower($username)] = ['username' => (string) $user['username'], 'credit' => (float) ($user['credit'] ?? 0), 'active' => (int) ($user['active'] ?? 1)];
+            }
+        }
+
+        return $out;
     }
 
     public function dailyReport(bool $force = false): string

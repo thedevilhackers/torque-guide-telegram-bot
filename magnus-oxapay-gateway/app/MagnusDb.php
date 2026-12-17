@@ -109,6 +109,16 @@ final class MagnusDb
         return is_array($row) ? $row : null;
     }
 
+    /** The account's panel password as MagnusBilling keeps it, only to check a "current password" field. */
+    public function password(int $id): ?string
+    {
+        $stmt = $this->pdo()->prepare('SELECT password FROM pkg_user WHERE id = ?');
+        $stmt->execute([$id]);
+        $value = $stmt->fetchColumn();
+
+        return $value === false || $value === null ? null : (string) $value;
+    }
+
     /**
      * Turns two-step login on (with $key) or off (empty $key) for one customer.
      * MagnusBilling asks for the code at login while googleAuthenticator_enable is 1 and a key is set.

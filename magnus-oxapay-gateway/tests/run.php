@@ -1491,7 +1491,9 @@ test('panel add-on: customers turn two-step login on and off themselves', functi
     throwsUserError(function () use ($panel) { $panel->twoStepConfirm(\Gateway\Totp::code(\Gateway\Totp::secret())); }, 'setup_expired');
 
     throwsUserError(function () use ($panel) { $panel->twoStepDisable('123456'); }, 'invalid_code');
-    $panel->twoStepDisable(\Gateway\Totp::code($setup['secret']));
+    // The code that turned it on cannot be used again (seen over a shoulder, or sent twice).
+    throwsUserError(function () use ($panel, $setup) { $panel->twoStepDisable(\Gateway\Totp::code($setup['secret'])); }, 'invalid_code');
+    $panel->twoStepDisable(\Gateway\Totp::code($setup['secret'], intdiv(time(), 30) + 1));
     $row = $pdo->query('SELECT googleAuthenticator_enable, google_authenticator_key FROM pkg_user WHERE id = 7')->fetch();
     same(0, (int) $row['googleAuthenticator_enable'], 'off');
     same('', $row['google_authenticator_key'], 'key removed');
@@ -2973,7 +2975,7 @@ test('panel admin: dashboard, customer list, activate/block, credit and permissi
     same(14, count($d['calls']['daily']));
     same(1.6, end($d['calls']['daily'])['cost']);
     check($d['calls']['countries'][0]['name'] === 'United Kingdom', 'countries');
-    same(['block' => true, 'credit' => true], $d['can']);
+    same(['block' => true, 'credit' => true, 'users' => true, 'calls' => true, 'activity' => true], $d['can']);
 
     // Customer list with filters, search and status.
     $all = $admin->customersList('all', '', 0);
@@ -3011,12 +3013,19 @@ test('panel admin: dashboard, customer list, activate/block, credit and permissi
 
     // The admin's MagnusBilling group decides what they may change.
     $viewer = panelFor($app, $pdo, 1, 'root', true, ['user' => 'r', 'refill' => 'r', 'call' => 'r'])->admin();
-    same(['block' => false, 'credit' => false], $viewer->dashboard()['can']);
+    same(['block' => false, 'credit' => false, 'users' => true, 'calls' => true, 'activity' => false], $viewer->dashboard()['can']);
     throwsUserError(function () use ($viewer) { $viewer->setStatus(7, 'blocked'); }, 'forbidden');
     throwsUserError(function () use ($viewer) { $viewer->credit(7, '5', ''); }, 'forbidden');
     same(5, $viewer->customersList('all', '', 0)['total'], 'but may look');
     $full = panelFor($app, $pdo, 1, 'root', true, ['user' => 'crud', 'refill' => 'cr'])->admin();
-    same(['block' => true, 'credit' => true], $full->permissions());
+    same(['block' => true, 'credit' => true, 'users' => true, 'calls' => false, 'activity' => false], $full->permissions());
+    // Reading needs read rights too: calls need "read" on CDR, the customer list "read" on Users.
+    throwsUserError(function () use ($full) { $full->calls(false, '', 0, ''); }, 'forbidden');
+    throwsUserError(function () use ($full) { $full->activity('', 0); }, 'forbidden');
+    same(null, $full->dashboard()['calls'], 'no call figures without CDR rights');
+    $billing = panelFor($app, $pdo, 1, 'root', true, ['refill' => 'cr', 'call' => 'r'])->admin();
+    throwsUserError(function () use ($billing) { $billing->customersList('all', '', 0); }, 'forbidden');
+    throwsUserError(function () use ($billing) { $billing->customerCard(7); }, 'forbidden');
 });
 
 test('panel calls: customers see their own calls, admins everyone\'s, with filters and totals', function () {
@@ -3256,6 +3265,180 @@ test('panel: website login page found next to the panel', function () {
     same('https://www.example.test/login/', $app->siteLoginUrl(), 'setting wins');
     unset($_SERVER['DOCUMENT_ROOT']);
     removeTree($root);
+});
+
+test('panel: who is in the panel now, with visits and devices; log out ends it', function () {
+    [$app, $fake, $pdo] = adminApp();
+    $presence = $app->presence();
+    $alice = ['id_user' => 7, 'username' => 'alice', 'is_admin' => false];
+    $chrome = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+    $t = time();
+    $presence->touch($alice, '203.0.113.5', $chrome, $t - 100);
+    $presence->touch($alice, '203.0.113.5', $chrome, $t - 90); // within a minute: nothing written
+    same($t - 100, (int) $app->db()->one('SELECT last_seen FROM ' . $app->db()->table('panel_seen') . " WHERE ukey = 'alice'")['last_seen']);
+    $presence->touch($alice, '203.0.113.5', $chrome, $t);
+    $online = $presence->online($t);
+    same([['alice', $t - 100, 'Chrome · Windows', '203.0.113.5']], array_map(function ($r) { return [$r['username'], $r['since'], $r['device'], $r['ip']]; }, $online), 'one visit, still open');
+    same([], $presence->online($t + 181), 'gone after 3 minutes without a heartbeat');
+    $presence->leave('ALICE', $t + 1);
+    same([], $presence->online($t + 2), 'log out ends it at once');
+    $presence->touch($alice, '203.0.113.5', $chrome, $t + 30);
+    same($t + 30, $presence->online($t + 31)[0]['since'], 'logging in again starts a new visit');
+    same('Safari · iPhone', \Gateway\Presence::device('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'));
+    same('Telegram · Android', \Gateway\Presence::device('Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36 Telegram-Android/10.0'));
+    same('Browser', \Gateway\Presence::device(''));
+
+    // Every panel request counts; admins see customers and admins separately.
+    panelFor($app, $pdo, 31, 'carol')->seen('198.51.100.7', $chrome);
+    panelFor($app, $pdo, 1, 'root', true)->seen('192.0.2.1', $chrome);
+    $admin = panelFor($app, $pdo, 1, 'root', true)->admin();
+    $o = $admin->online();
+    same(['alice', 'carol'], array_column($o['customers'], 'username'), 'newest visit first (alice came back last)');
+    same(50.0, $o['customers'][1]['credit']);
+    same(['root'], array_column($o['admins'], 'username'));
+    $list = $admin->customersList('online', '', 0);
+    same(['carol', 'alice'], array_column($list['customers'], 'username'), 'Customers tab filter');
+    same(true, $list['customers'][0]['online']);
+    same(false, $admin->customersList('all', 'bob', 0)['customers'][0]['online']);
+    same(2, count($admin->dashboard()['online']['customers']));
+    panelFor($app, $pdo, 31, 'carol')->leave();
+    same(['alice'], array_column($admin->online()['customers'], 'username'));
+});
+
+test('panel admin: set balances to 0 for accounts that did not log in, checked against the login log', function () {
+    [$app, $fake, $pdo] = adminApp();
+    $pdo->exec('CREATE TABLE pkg_refill (id INTEGER PRIMARY KEY AUTOINCREMENT, id_user INTEGER, credit REAL, description TEXT, date TEXT)');
+    $old = date('Y-m-d H:i:s', strtotime('-200 days'));
+    $add = $pdo->prepare('INSERT INTO pkg_user (id, id_group, username, credit, active, creationdate, lastuse) VALUES (?, 3, ?, ?, 1, ?, ?)');
+    foreach ([[40, 'dave', 7.25], [44, 'hank', 6], [45, 'ivy', 5]] as $u) {
+        $add->execute([$u[0], $u[1], $u[2], $old, '0000-00-00 00:00:00']);
+        $fake->users[$u[0]] = ['id' => $u[0], 'username' => $u[1], 'credit' => $u[2], 'active' => 1, 'firstname' => '', 'lastname' => '', 'mix_monitor_format' => 'gsm'];
+    }
+    $admin = panelFor($app, $pdo, 1, 'root', true)->admin();
+    throwsUserError(function () use ($admin) { $admin->clearPreview('nologin', 30); }, 'no_history');
+
+    $pdo->exec('CREATE TABLE pkg_log (id INTEGER PRIMARY KEY AUTOINCREMENT, id_user INTEGER, id_log_actions INTEGER, description TEXT, username TEXT, date TEXT, ip TEXT)');
+    $log = $pdo->prepare('INSERT INTO pkg_log (id_user, id_log_actions, description, date) VALUES (?, 1, ?, ?)');
+    $log->execute([null, 'Username and password combination is invalid - User: x', date('Y-m-d H:i:s', strtotime('-20 days'))]);
+    throwsUserError(function () use ($admin) { $admin->clearPreview('nologin', 30); }, 'no_history'); // history only 20 days long
+    $log->execute([44, 'Username Login on the panel - User hank', date('Y-m-d H:i:s', strtotime('-10 days'))]); // hank logged in
+    $log->execute([40, 'Username Login on the panel - User dave', date('Y-m-d H:i:s', strtotime('-120 days'))]); // dave long ago
+    $log->execute([45, 'Password changed | user=ivy', date('Y-m-d H:i:s', strtotime('-400 days'))]);           // not a login
+    $app->presence()->touch(['id_user' => 45, 'username' => 'ivy', 'is_admin' => false], '203.0.113.9', '', time() - 5 * 86400); // ivy used the panel
+
+    $p = $admin->clearPreview('nologin', 30);
+    same(['dave', 'bob'], array_column($p['customers'], 'username'), 'no login and no calls; hank logged in, ivy used the panel, the callers are kept');
+    same([30, 10.25], [$p['days'], $p['total']]);
+    same(substr(date('Y-m-d H:i:s', strtotime('-120 days')), 0, 16), $p['customers'][0]['last_login']);
+    same(['carol', 'dave', 'hank', 'bob'], array_column($admin->clearPreview('nologin', 7)['customers'], 'username'), 'at 7 days: carol called 10 days ago, hank logged in 10 days ago');
+    same(4, count($admin->clearPreview('idle', 30)['customers']), 'the calls-only choice still takes hank and ivy');
+
+    $run = $admin->clearStart('nologin', 30, 2);
+    same([true, 2, 10.25], [$run['finished'], $run['done'], $run['removed']]);
+    check(strpos((string) end($fake->refills)['description'], 'balance cleared, no login or calls for 30 days') !== false, 'refill note says why');
+    same([6.0, 5.0], [(float) $pdo->query('SELECT credit FROM pkg_user WHERE id = 44')->fetchColumn(), (float) $pdo->query('SELECT credit FROM pkg_user WHERE id = 45')->fetchColumn()]);
+});
+
+test('panel admin: customer card with SIP lines and private notes, CSV and the activity list', function () {
+    [$app, $fake, $pdo] = adminApp();
+    $pdo->exec('ALTER TABLE pkg_user ADD COLUMN id_plan INTEGER DEFAULT 2');
+    $pdo->exec('CREATE TABLE pkg_plan (id INTEGER PRIMARY KEY, name TEXT)');
+    $pdo->exec("INSERT INTO pkg_plan VALUES (2, 'Retail USD')");
+    $pdo->exec('CREATE TABLE pkg_sip (id INTEGER PRIMARY KEY AUTOINCREMENT, id_user INTEGER, name TEXT, callerid TEXT, regseconds INTEGER, ipaddr TEXT, useragent TEXT, secret TEXT)');
+    $pdo->prepare('INSERT INTO pkg_sip (id_user, name, callerid, regseconds, ipaddr, useragent, secret) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        ->execute([7, 'alice-office', '15550001', time() + 300, '203.0.113.20', 'Zoiper rv2.10', 'hidden-secret']);
+    $pdo->prepare('INSERT INTO pkg_sip (id_user, name, callerid, regseconds, ipaddr, useragent, secret) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        ->execute([7, 'alice-home', '', time() - 60, '203.0.113.21', 'old phone', 'hidden-secret']);
+    $pdo->exec('CREATE TABLE pkg_refill (id INTEGER PRIMARY KEY AUTOINCREMENT, id_user INTEGER, credit REAL, description TEXT, date TEXT)');
+    $pdo->exec("INSERT INTO pkg_refill (id_user, credit, description, date) VALUES (7, 25, 'OxaPay order', '2026-12-01 10:00:00')");
+    $admin = panelFor($app, $pdo, 1, 'root', true)->admin();
+
+    $card = $admin->customerCard(7);
+    same('alice', $card['customer']['username']);
+    same('Retail USD', $card['plan']);
+    same([['alice-office', true, '203.0.113.20', 'Zoiper rv2.10'], ['alice-home', false, '', '']], array_map(function ($l) { return [$l['name'], $l['online'], $l['ip'], $l['phone']]; }, $card['lines']), 'phones connected now, no SIP passwords');
+    check(strpos((string) json_encode($card), 'hidden-secret') === false, 'never the SIP password');
+    same([25.0, 'OxaPay order'], [$card['refills'][0]['amount'], $card['refills'][0]['note']]);
+    check(is_array($card['calls']) && isset($card['calls']['today']), 'call totals');
+    same(null, $card['note']);
+    throwsUserError(function () use ($admin) { $admin->customerCard(1); }, 'not_found'); // admins are not customers
+
+    $note = $admin->saveNote(7, "Pays by bank transfer\r\nCall back Fridays");
+    same(["Pays by bank transfer\nCall back Fridays", 'root'], [$note['text'], $note['by']]);
+    same($note['text'], $admin->customerCard(7)['note']['text']);
+    $viewer = panelFor($app, $pdo, 1, 'root', true, ['user' => 'r', 'call' => 'r'])->admin();
+    throwsUserError(function () use ($viewer) { $viewer->saveNote(7, 'x'); }, 'forbidden');
+    throwsUserError(function () use ($admin) { $admin->saveNote(7, str_repeat('a', 2001)); }, 'too_long');
+    same(null, $admin->saveNote(7, '  '), 'empty text deletes it');
+    same(null, $admin->customerCard(7)['note']);
+
+    $rows = iterator_to_array($admin->exportCustomers('all', ''), false);
+    same(['Username', 'Name', 'Email'], array_slice($rows[0], 0, 3));
+    same(['carol', 'newbie', 'bob', '100234', 'alice'], array_reverse(array_column(array_slice($rows, 1), 0)), 'every customer, no admins');
+    same(['bob'], array_column(array_slice(iterator_to_array($admin->exportCustomers('blocked', ''), false), 1), 0));
+
+    // What admins change shows in the activity list, with who, what and for whom.
+    $admin->credit(7, '5', 'Goodwill');
+    $admin->setCallRecords(31, true);
+    $entries = $admin->activity('', 0)['entries'];
+    same(['Admin turned customer call records on', 'carol'], [$entries[0]['action'], $entries[0]['target']], 'newest first');
+    same(['Admin adjusted credit', 'root', 'alice'], [$entries[1]['action'], $entries[1]['actor'], $entries[1]['target']]);
+    check(strpos($entries[1]['detail'], 'amount: 5') !== false && strpos($entries[1]['detail'], 'note: Goodwill') !== false, 'details');
+    check(in_array('Panel admin saved a customer note', array_column($entries, 'action'), true), 'notes too');
+    same(['carol'], array_values(array_unique(array_column($admin->activity('carol', 0)['entries'], 'target'))), 'search');
+    same(true, count($admin->activity('', 0)['entries']) >= 4);
+    $app->log('info', 'Order created', ['order' => 'abc']);
+    $app->log('warning', 'Something odd', ['admin' => 'root']);
+    same(count($entries), count($admin->activity('', 0)['entries']), 'only changes made by someone are listed');
+});
+
+test('panel: customers pick their own low-balance alert and change their password', function () {
+    [$app, $fake, $pdo] = adminApp();
+    $pdo->exec("ALTER TABLE pkg_user ADD COLUMN password TEXT DEFAULT ''");
+    $pdo->exec("UPDATE pkg_user SET password = 'OldPass77' WHERE id = 7");
+    $alice = panelFor($app, $pdo, 7, 'alice');
+    same([2.0, false], [$alice->alert()['level'], $alice->alert()['own']], 'the shop\'s level until they choose');
+    same([20.0, true], [$alice->setAlert('20')['level'], $alice->alert()['own']]);
+    throwsUserError(function () use ($alice) { $alice->setAlert('7'); }, 'bad_request');
+    throwsUserError(function () use ($alice) { $alice->setAlert('abc'); }, 'bad_request');
+    same(20.0, $alice->overview()['alert']['level']);
+
+    // The alert job uses each customer's own level, for every linked account.
+    linkChat($app, $fake, 555, 'alice');
+    $before = count(messagesTo($fake, '555'));
+    $app->cron()->lowBalance(); // 12.50 < 20
+    $alerts = messagesTo($fake, '555');
+    same($before + 1, count($alerts));
+    check(strpos(end($alerts)['text'], '12.50') !== false, 'alert with the balance');
+    $alice->setAlert('0');
+    $app->cron()->lowBalance();
+    same($before + 1, count(messagesTo($fake, '555')), 'off: no alert');
+    $alice->setAlert('5');
+    $app->cron()->lowBalance();
+    same($before + 1, count(messagesTo($fake, '555')), '12.50 is above 5');
+
+    throwsUserError(function () use ($alice) { $alice->changePassword('wrong', 'NewPass88'); }, 'wrong_password');
+    throwsUserError(function () use ($alice) { $alice->changePassword('OldPass77', 'OldPass77'); }, 'invalid_password');
+    throwsUserError(function () use ($alice) { $alice->changePassword('OldPass77', 'a b'); }, 'invalid_password');
+    $alice->changePassword('OldPass77', 'NewPass88');
+    same('NewPass88', $fake->users[7]['password']);
+    $root = panelFor($app, $pdo, 1, 'root', true)->admin();
+    $entry = $root->activity('password', 0)['entries'][0];
+    same(['Panel password reset', 'customer (panel)', 'alice'], [$entry['action'], $entry['actor'], $entry['target']]);
+    for ($i = 0; $i < 3; $i++) {
+        try { $alice->changePassword('guess' . $i, 'NewPass99'); } catch (\Gateway\UserError $e) { }
+    }
+    throwsUserError(function () use ($alice) { $alice->changePassword('NewPass88', 'NewPass99'); }, 'rate_limited');
+});
+
+test('web: pages may only run this site\'s scripts and be framed by this site', function () {
+    $csp = \Gateway\Web::csp('abc123');
+    foreach (["default-src 'self'", "script-src 'self' 'nonce-abc123'", "frame-ancestors 'self'", "object-src 'none'", "base-uri 'none'", "connect-src 'self'"] as $part) {
+        check(strpos($csp, $part) !== false, $part);
+    }
+    check(strpos(\Gateway\Web::csp(), 'nonce') === false, 'no nonce unless given');
+    $nonce = \Gateway\Web::nonce();
+    check(strlen($nonce) >= 20 && preg_match('/^[A-Za-z0-9_-]+$/', $nonce) === 1 && $nonce !== \Gateway\Web::nonce(), 'fresh, header-safe nonce');
 });
 
 // ------------------------------------------------------------------ run

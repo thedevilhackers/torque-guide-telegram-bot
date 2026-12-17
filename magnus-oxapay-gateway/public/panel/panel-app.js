@@ -1,4 +1,4 @@
-/* Panel add-on: Home, Calls, SIP lines and Support for customers; Dashboard, Customers, Inbox, Send message and Calls for admins. */
+/* Panel add-on: Home, Calls, SIP lines, Support and Security for customers; Dashboard, Customers, Inbox, Send message, Calls and Activity for admins. */
 (function () {
     'use strict';
 
@@ -309,11 +309,16 @@
     if (logoutButton) {
         logoutButton.addEventListener('click', function () {
             busy(logoutButton, true, 'Logging out…');
-            fetch(cfg.magnus + 'index.php/authentication/logoff', { credentials: 'same-origin', cache: 'no-store' })
+            post('logout').catch(function () { /* shown offline after 3 minutes anyway */ }).then(function () {
+                return fetch(cfg.magnus + 'index.php/authentication/logoff', { credentials: 'same-origin', cache: 'no-store' });
+            })
                 .catch(function () { /* the session ends anyway when it expires */ })
                 .then(function () { window.top.location.href = cfg.login; });
         });
     }
+    // While the page is open and visible, tell the server once a minute (admins see who is in the panel now).
+    every(60, function () { post('ping').catch(function () { /* offline for a moment */ }); });
+
     var magnusLink = $('open-magnus');
     if (magnusLink) {
         // Admins who open MagnusBilling's own panel keep getting it at its address (see panel-addon.sh --direct).
@@ -497,10 +502,70 @@
         every(20, function () { customerChat.load(true).catch(function () {}); });
     }
 
+    // ------------------------------------------------------ security: alert level
+
+    var alertLevels = $('alert-levels');
+    if (alertLevels) {
+        Array.prototype.forEach.call(alertLevels.querySelectorAll('button'), function (button) {
+            button.addEventListener('click', function () {
+                var buttons = alertLevels.querySelectorAll('button');
+                Array.prototype.forEach.call(buttons, function (b) { b.disabled = true; });
+                post('alert_set', { level: button.getAttribute('data-level') }).then(function (a) {
+                    Array.prototype.forEach.call(buttons, function (b) { b.classList.toggle('on', Number(b.getAttribute('data-level')) === Number(a.level)); });
+                    $('alert-badge').textContent = a.level > 0 ? 'On' : 'Off';
+                    $('alert-badge').className = 'badge' + (a.level > 0 ? ' ok' : '');
+                    say($('alert-msg'), a.level > 0 ? 'Saved. We will warn you when your balance drops below ' + money(a.level) + '.' : 'Low-balance alerts are off.', 'ok');
+                }).catch(function (err) {
+                    say($('alert-msg'), err.message, 'err');
+                }).then(function () {
+                    Array.prototype.forEach.call(buttons, function (b) { b.disabled = false; });
+                });
+            });
+        });
+    }
+
+    // ---------------------------------------------------- security: change password
+
+    var pwForm = $('pw-form');
+    if (pwForm) {
+        pwForm.addEventListener('submit', function (ev) {
+            ev.preventDefault();
+            var msg = $('pw-msg');
+            var next = $('pw-new').value;
+            if (next !== $('pw-again').value) {
+                say(msg, 'The two new passwords are not the same.', 'err');
+                $('pw-again').focus();
+                return;
+            }
+            if (!/^[^\s'"]{6,30}$/.test(next)) {
+                say(msg, 'Use 6 to 30 characters without spaces or quotes.', 'err');
+                $('pw-new').focus();
+                return;
+            }
+            var button = $('pw-save');
+            busy(button, true, 'Saving…');
+            post('password', { current: $('pw-current').value, new: next }).then(function () {
+                pwForm.reset();
+                say(msg, 'Your password is changed. Use the new one next time you log in.', 'ok');
+            }).catch(function (err) {
+                say(msg, err.message, 'err');
+            }).then(function () {
+                busy(button, false);
+            });
+        });
+    }
+
     // ====================================================================== admin
 
     if (!cfg.admin) {
         return;
+    }
+
+    /** "🟢 in the panel now", "last login 3 Dec 14:05", "never logged in" */
+    function loginText(c) {
+        if (c.online) return '🟢 in the panel now';
+        if (c.seen) return 'in the panel ' + ago(c.seen);
+        return c.last_login ? 'last login ' + callTime(c.last_login) : 'no login seen';
     }
 
     function statusBadge(status) {
@@ -557,8 +622,12 @@
                 kpi('Low balance', u.low.toLocaleString(), 'active, below ' + money(u.low_threshold), '?tab=users'),
                 kpi('Customer balances', money(u.balance), 'total credit on accounts', null),
                 kpi('Support', d.support.waiting ? plural(d.support.waiting, 'conversation') : 'All answered', d.support.waiting ? 'waiting for a reply' : 'nothing waiting', '?tab=inbox'),
-                kpi('Top-ups today', d.topups.today.amount, plural(d.topups.today.count, 'payment') + ' · 7 days: ' + d.topups.week.amount, null)
+                kpi('Top-ups today', d.topups.today.amount, plural(d.topups.today.count, 'payment') + ' · 7 days: ' + d.topups.week.amount, null),
+                d.online ? kpi('In the panel now', d.online.customers.length.toLocaleString(), plural(d.online.today, 'customer') + ' today' + (d.online.admins.length ? ' · ' + plural(d.online.admins.length, 'admin') + ' online' : ''), '?tab=users&filter=online') : null
             ]));
+            if (d.online) {
+                root.appendChild(onlineCard(d.online));
+            }
             if (d.topups.attention > 0) {
                 root.appendChild(el('p', { class: 'msg warn', text: '⚠️ ' + plural(d.topups.attention, 'payment') + ' need attention. Open 📋 Recent orders in the Telegram bot.' }));
             }
@@ -618,27 +687,169 @@
         });
     }
 
+    function onlineCard(o) {
+        var card = el('section', { class: 'card' }, [
+            el('div', { class: 'row' }, [
+                el('h2', { text: '🟢 In the panel now' }),
+                o.customers.length > 8 ? link('?tab=users&filter=online', 'All ' + o.customers.length + ' →', 'small') : null
+            ])
+        ]);
+        if (!o.customers.length) {
+            card.appendChild(el('p', { class: 'muted small', text: 'No customer has the panel open right now.' }));
+        } else {
+            var table = el('table', { class: 'mini-table' }, [
+                el('thead', {}, [el('tr', {}, ['Customer', 'Balance', 'Since', 'Device', 'IP'].map(function (h) { return el('th', { text: h }); }))]),
+                el('tbody', {}, o.customers.slice(0, 8).map(function (c) {
+                    return el('tr', {}, [
+                        el('td', {}, [link('?tab=users&q=' + encodeURIComponent(c.username), c.username), ' ', statusBadge(c.status)]),
+                        el('td', { text: money(c.credit) }),
+                        el('td', { text: ago(c.since).replace(' ago', '') }),
+                        el('td', { text: c.device || '–' }),
+                        el('td', {}, [el('code', { text: c.ip || '–' })])
+                    ]);
+                }))
+            ]);
+            card.appendChild(el('div', { class: 'table-wrap' }, [table]));
+        }
+        if (o.admins.length) {
+            card.appendChild(el('p', { class: 'muted small', text: 'Admins: ' + o.admins.map(function (a) { return a.username + ' (' + a.device + ')'; }).join(', ') }));
+        }
+        card.appendChild(el('p', { class: 'muted small', text: 'Someone counts as online while the panel is open on their screen (checked every minute) until they log out.' }));
+        return card;
+    }
+
     if (cfg.tab === 'dash') {
         loadDashboard();
         every(60, loadDashboard);
     }
 
+    // -------------------------------------------------------------- activity
+
+    if (cfg.tab === 'activity') {
+        var act = { q: '', before: 0 };
+        var actRows = $('act-rows');
+        var actTimer = null;
+        var loadActivity = function (more) {
+            if (!more) {
+                act.before = 0;
+                clear(actRows).appendChild(el('li', { class: 'muted small', text: 'Loading…' }));
+            }
+            busy($('act-more'), true, 'Loading…');
+            post('activity', act).then(function (data) {
+                if (!more) clear(actRows);
+                if (!more && !data.entries.length) {
+                    actRows.appendChild(el('li', { class: 'muted small', text: act.q ? 'Nothing found.' : 'No changes recorded yet. Changes made from now on show here.' }));
+                }
+                data.entries.forEach(function (e) {
+                    actRows.appendChild(el('li', {}, [
+                        el('div', {}, [el('b', { text: e.action }), e.target ? el('span', {}, [' · ', link('?tab=users&q=' + encodeURIComponent(e.target), e.target)]) : null]),
+                        el('small', { class: 'muted', text: ago(e.at) + ' · by ' + e.actor + (e.detail ? ' · ' + e.detail : '') })
+                    ]));
+                    act.before = e.at;
+                });
+                $('act-more').hidden = !data.more;
+            }).catch(function (err) {
+                say($('act-msg'), err.message, 'err');
+            }).then(function () {
+                busy($('act-more'), false);
+            });
+        };
+        $('act-search').addEventListener('input', function () {
+            clearTimeout(actTimer);
+            actTimer = setTimeout(function () {
+                act.q = $('act-search').value.trim();
+                loadActivity(false);
+            }, 350);
+        });
+        $('act-more').addEventListener('click', function () { loadActivity(true); });
+        loadActivity(false);
+    }
+
     // ------------------------------------------------------------- customers
 
     if (cfg.tab === 'users') {
-        var users = { filter: 'all', q: '', page: 0 };
+        var start = new URLSearchParams(window.location.search);
+        var users = { filter: start.get('filter') || 'all', q: (start.get('q') || '').slice(0, 60), page: 0 };
         var userRows = $('user-rows');
         var userTimer = null;
+        $('user-search').value = users.q;
+        Array.prototype.forEach.call(document.querySelectorAll('[data-filter]'), function (b) { b.classList.toggle('on', b.getAttribute('data-filter') === users.filter); });
+        var updateUserCsv = function () {
+            $('user-csv').href = '?export=customers&t=' + encodeURIComponent(cfg.csrf) + '&filter=' + encodeURIComponent(users.filter) + '&q=' + encodeURIComponent(users.q);
+        };
+
+        // 👤 Details: plan, SIP lines, latest balance changes, calls, panel visits and the admins' private note.
+        var detailBox = function (c, box) {
+            clear(box).appendChild(el('p', { class: 'muted small', text: 'Loading…' }));
+            post('customer_card', { id: c.id }).then(function (d) {
+                clear(box);
+                var facts = [
+                    ['Plan', d.plan || '–'],
+                    ['Joined', d.customer.created ? callTime(d.customer.created) : '–'],
+                    ['Last call', d.customer.last_call ? callTime(d.customer.last_call) : 'none'],
+                    ['Panel', d.panel ? (d.panel.online ? '🟢 open now · ' : 'last seen ' + ago(d.panel.last_seen) + ' · ') + (d.panel.device || '') + (d.panel.ip ? ' · ' + d.panel.ip : '') : (d.customer.last_login ? 'last login ' + callTime(d.customer.last_login) : 'never opened')],
+                    ['Telegram', d.customer.telegram ? plural(d.customer.telegram, 'chat') + ' connected' : 'not connected']
+                ];
+                box.appendChild(el('dl', { class: 'facts' }, facts.map(function (f) { return el('div', {}, [el('dt', { text: f[0] }), el('dd', { text: f[1] })]); })));
+                if (d.calls) {
+                    var stats = el('div', { class: 'stats' });
+                    periodStats(stats, d.calls, true);
+                    box.appendChild(stats);
+                }
+                var lines = el('div', { class: 'c-col' }, [el('h3', { text: '☎️ SIP lines' })]);
+                if (!d.lines.length) lines.appendChild(el('p', { class: 'muted small', text: 'No SIP lines.' }));
+                d.lines.forEach(function (l) {
+                    lines.appendChild(el('p', { class: 'small' }, [
+                        el('span', { class: 'dot ' + (l.online ? 'on' : 'off'), title: l.online ? 'Phone connected' : 'No phone connected' }), ' ',
+                        el('b', { text: l.name }), l.callerid ? ' · caller ID ' + l.callerid : '',
+                        l.online ? el('small', { class: 'muted', text: ' · ' + [l.phone, l.ip].filter(Boolean).join(' · ') }) : el('small', { class: 'muted', text: ' · offline' })
+                    ]));
+                });
+                var refills = el('div', { class: 'c-col' }, [el('h3', { text: '💳 Latest balance changes' })]);
+                if (!d.refills.length) refills.appendChild(el('p', { class: 'muted small', text: 'None yet.' }));
+                d.refills.forEach(function (r) {
+                    refills.appendChild(el('p', { class: 'small' }, [
+                        el('b', { class: r.amount < 0 ? 'neg' : 'pos', text: (r.amount > 0 ? '+' : '') + money(r.amount) }), ' ',
+                        el('small', { class: 'muted', text: callTime(r.date) + (r.note ? ' · ' + r.note : '') })
+                    ]));
+                });
+                box.appendChild(el('div', { class: 'two' }, [lines, refills]));
+
+                var noteText = el('textarea', { rows: '3', maxlength: '2000', placeholder: 'Only admins see this. E.g. "Pays by bank transfer", "Asked for a callback on Friday"', 'aria-label': 'Admin note' });
+                noteText.value = d.note ? d.note.text : '';
+                var noteInfo = el('small', { class: 'muted', text: d.note ? 'Last changed by ' + d.note.by + ', ' + ago(d.note.at) : '' });
+                var note = el('div', { class: 'c-note' }, [el('h3', { text: '🗒 Admin note' }), noteText]);
+                if (d.can.block) {
+                    var save = el('button', { type: 'button', class: 'mini', text: 'Save note' });
+                    save.addEventListener('click', function () {
+                        busy(save, true, 'Saving…');
+                        post('note_save', { id: c.id, text: noteText.value }).then(function (r) {
+                            noteInfo.textContent = r.note ? 'Saved · ' + r.note.by + ', just now' : 'Note deleted.';
+                        }).catch(function (err) {
+                            noteInfo.textContent = err.message;
+                        }).then(function () { busy(save, false); });
+                    });
+                    note.appendChild(el('div', { class: 'row' }, [noteInfo, save]));
+                } else {
+                    noteText.readOnly = true;
+                    note.appendChild(noteInfo);
+                }
+                box.appendChild(note);
+            }).catch(function (err) {
+                errorBox(box, err);
+            });
+        };
 
         var userCard = function (c, can) {
             var card = el('div', { class: 'user' });
             var paint = function (customer) {
                 clear(card);
                 c = customer;
-                var details = [c.name, c.email, c.phone, c.created ? 'joined ' + shortDate(c.created) : '', c.last_call ? 'last call ' + callTime(c.last_call) : 'no calls yet']
+                var details = [c.name, c.email, c.phone, c.created ? 'joined ' + shortDate(c.created) : '', c.last_call ? 'last call ' + callTime(c.last_call) : 'no calls yet', loginText(c)]
                     .filter(Boolean).join(' · ');
                 card.appendChild(el('div', { class: 'u-main' }, [
                     el('div', { class: 'u-name' }, [
+                        c.online ? el('span', { class: 'dot on', title: 'In the panel now' }) : null,
                         el('b', { text: c.username }), ' ', statusBadge(c.status),
                         c.telegram ? el('span', { class: 'badge tg', title: 'Telegram connected', text: '✈ Telegram' }) : null,
                         c.cdr ? el('span', { class: 'badge cdr', title: 'This customer sees their calls and call prices', text: '📜 Call records' }) : null
@@ -647,6 +858,14 @@
                 ]));
                 card.appendChild(el('div', { class: 'u-credit' }, [el('b', { text: money(c.credit) }), el('small', { class: 'muted', text: 'balance' })]));
                 var actions = el('div', { class: 'u-actions' });
+                var box = el('div', { class: 'u-detail', hidden: true });
+                var db = el('button', { type: 'button', class: 'mini', text: '👤 Details', 'aria-expanded': 'false' });
+                db.addEventListener('click', function () {
+                    box.hidden = !box.hidden;
+                    db.setAttribute('aria-expanded', box.hidden ? 'false' : 'true');
+                    if (!box.hidden) detailBox(c, box);
+                });
+                actions.appendChild(db);
                 if (can.block) {
                     var target = c.status === 'active' ? 'blocked' : 'active';
                     var label = c.status === 'pending' ? 'Activate' : (c.status === 'active' ? 'Block' : 'Unblock');
@@ -687,8 +906,9 @@
                     actions.appendChild(rb);
                 }
                 actions.appendChild(link('?tab=inbox&thread=' + encodeURIComponent(c.username.toLowerCase()), '✉️ Message', 'mini'));
-                actions.appendChild(link('?tab=calls&user=' + encodeURIComponent(c.username), '📞 Calls', 'mini'));
+                if (can.calls) actions.appendChild(link('?tab=calls&user=' + encodeURIComponent(c.username), '📞 Calls', 'mini'));
                 card.appendChild(actions);
+                card.appendChild(box);
 
                 var form = el('form', { class: 'u-form', hidden: true }, [
                     el('input', { name: 'amount', inputmode: 'decimal', placeholder: 'Amount, e.g. 10 or -5', required: true, 'aria-label': 'Amount' }),
@@ -716,12 +936,15 @@
         };
 
         var loadUsers = function () {
+            updateUserCsv();
             clear(userRows).appendChild(el('p', { class: 'muted small', text: 'Loading…' }));
             post('users', users).then(function (data) {
                 clear(userRows);
                 var from = data.page * 25 + 1;
                 $('user-total').textContent = data.total === 0 ? 'No customers found.'
-                    : 'Showing ' + from + '–' + (from + data.customers.length - 1) + ' of ' + plural(data.total, 'customer') + (users.filter === 'low' ? ' (balance below ' + money(data.low_threshold) + ')' : '');
+                    : 'Showing ' + from + '–' + (from + data.customers.length - 1) + ' of ' + plural(data.total, 'customer') + (users.filter === 'low' ? ' (balance below ' + money(data.low_threshold) + ')' : '')
+                        + (users.filter === 'online' ? ' with the panel open right now' : '');
+                if (data.total === 0 && users.filter === 'online') $('user-total').textContent = 'No customer has the panel open right now.';
                 data.customers.forEach(function (c) { userRows.appendChild(userCard(c, data.can)); });
                 $('user-prev').hidden = data.page === 0;
                 $('user-next').hidden = !data.more;
@@ -763,6 +986,7 @@
         };
         // "3 blocked (inactive) accounts", "1 account with no calls and no top-ups for 90 days"
         var clearWho = function (p, n) {
+            if (p.kind === 'nologin') return plural(n, 'account') + ' with no login, no calls and no top-ups for ' + p.days + ' days';
             return p.kind === 'idle' ? plural(n, 'account') + ' with no calls and no top-ups for ' + p.days + ' days' : plural(n, 'blocked (inactive) account');
         };
         var csvLink = function (rows) {
@@ -776,6 +1000,12 @@
         $('clear-days').addEventListener('change', function () {
             clearForm.querySelector('input[value="idle"]').checked = true;
         });
+        $('clear-days-login').addEventListener('change', function () {
+            clearForm.querySelector('input[value="nologin"]').checked = true;
+        });
+        var clearDays = function () {
+            return parseInt($(clearKind() === 'nologin' ? 'clear-days-login' : 'clear-days').value, 10);
+        };
 
         var runClear = function (p, button) {
             var bar = el('span');
@@ -814,12 +1044,13 @@
             var button = $('clear-check');
             clearMsg.hidden = true;
             busy(button, true, 'Checking…');
-            post('clear_preview', { kind: clearKind(), days: parseInt($('clear-days').value, 10) }).then(function (p) {
+            post('clear_preview', { kind: clearKind(), days: clearDays() }).then(function (p) {
                 busy(button, false);
                 clear(clearBox);
                 clearBox.hidden = false;
                 if (!p.count) {
-                    clearBox.appendChild(el('p', { class: 'clear-sum', text: (p.kind === 'idle' ? 'No account with no calls and no top-ups for ' + p.days + ' days' : 'No blocked (inactive) account') + ' has credit left. Nothing to do.' }));
+                    clearBox.appendChild(el('p', { class: 'clear-sum', text: (p.kind === 'nologin' ? 'No account with no login, no calls and no top-ups for ' + p.days + ' days'
+                        : p.kind === 'idle' ? 'No account with no calls and no top-ups for ' + p.days + ' days' : 'No blocked (inactive) account') + ' has credit left. Nothing to do.' }));
                     return;
                 }
                 clearBox.appendChild(el('p', { class: 'clear-sum' }, [
@@ -830,7 +1061,7 @@
                     list.appendChild(el('div', { class: 'user' }, [
                         el('div', { class: 'u-main' }, [
                             el('div', { class: 'u-name' }, [el('b', { text: c.username }), ' ', statusBadge(c.status)]),
-                            el('small', { class: 'muted', text: [c.name, c.last_call ? 'last call ' + callTime(c.last_call) : 'no calls yet', c.created ? 'joined ' + shortDate(c.created) : ''].filter(Boolean).join(' · ') })
+                            el('small', { class: 'muted', text: [c.name, c.last_call ? 'last call ' + callTime(c.last_call) : 'no calls yet', loginText(c), c.created ? 'joined ' + shortDate(c.created) : ''].filter(Boolean).join(' · ') })
                         ]),
                         el('div', { class: 'u-credit' }, [el('b', { text: money(c.credit) }), el('small', { class: 'muted', text: 'balance' })])
                     ]));

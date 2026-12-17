@@ -100,10 +100,52 @@ final class Web
         return null;
     }
 
-    public static function securityHeaders(): void
+    /**
+     * Headers for every HTML page. The Content-Security-Policy lets scripts run only from this site (plus one inline
+     * script carrying $nonce, when given), so text that slips into a page can never run as code; pages can only be
+     * framed by this site (MagnusBilling's window), and talk only to this site. $csp = false for whole pages that
+     * are sent exactly as written (a terms page with its own scripts).
+     */
+    public static function securityHeaders(string $nonce = '', bool $csp = true): void
     {
         header('X-Content-Type-Options: nosniff');
         header('Referrer-Policy: strict-origin-when-cross-origin');
         header('X-Frame-Options: SAMEORIGIN');
+        header('Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
+        if ($csp) {
+            header('Content-Security-Policy: ' . self::csp($nonce));
+        }
+        if (self::isHttps()) {
+            header('Strict-Transport-Security: max-age=31536000');
+        }
+    }
+
+    public static function csp(string $nonce = ''): string
+    {
+        return implode('; ', [
+            "default-src 'self'",
+            "script-src 'self'" . ($nonce !== '' ? " 'nonce-" . $nonce . "'" : ''),
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+            "font-src 'self' data: https://fonts.gstatic.com",
+            "img-src 'self' data: blob: https:",
+            "media-src 'self' blob:",
+            "connect-src 'self'",
+            "frame-ancestors 'self'",
+            "base-uri 'none'",
+            "form-action 'self'",
+            "object-src 'none'",
+        ]);
+    }
+
+    /** A fresh value for the one inline script a page may run (see securityHeaders). */
+    public static function nonce(): string
+    {
+        return rtrim(strtr(base64_encode(random_bytes(18)), '+/', '-_'), '=');
+    }
+
+    public static function isHttps(): bool
+    {
+        return (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off')
+            || (string) ($_SERVER['SERVER_PORT'] ?? '') === '443';
     }
 }

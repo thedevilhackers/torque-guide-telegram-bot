@@ -56,7 +56,11 @@
         try {
             win = window.open('', '_blank');
             if (win) {
-                win.document.write('<!doctype html><title>Opening…</title><p style="font:16px system-ui,sans-serif;padding:24px">' + text + '</p>');
+                win.document.title = 'Opening…';
+                var p = win.document.createElement('p');
+                p.textContent = text;
+                p.style.cssText = 'font:16px system-ui,sans-serif;padding:24px';
+                win.document.body.appendChild(p);
             }
         } catch (e) {
             win = null;
@@ -64,7 +68,16 @@
         return win;
     }
 
+    // Only web links (the payment page, Telegram) are ever opened, never javascript: or data: ones.
+    function safeUrl(url) {
+        return typeof url === 'string' && /^https?:\/\//i.test(url);
+    }
+
     function finishTab(win, url) {
+        if (!safeUrl(url)) {
+            closeTab(win);
+            return true;
+        }
         if (win && !win.closed) {
             try { win.opener = null; } catch (e) { /* ignore */ }
             win.location.href = url;

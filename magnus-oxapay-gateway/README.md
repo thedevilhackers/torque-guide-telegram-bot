@@ -283,7 +283,7 @@ Payment alerts carry buttons too:
 | 🎟 Promo codes | Lists codes with how often each was used. **➕ New promo code** asks for code, percent, number of uses and days valid. Share a code as `https://…/pay/?promo=CODE`. |
 | 🏦 Bank transfers | Transfers waiting for approval, with **Approve** and **Reject**. Turn bank transfer on in ⚙️ Settings → 🏦 Bank details. |
 | 📊 Report now | Sends the daily report immediately |
-| ⚙️ Settings | Minimum, maximum, currency, 🪫 low-balance alert threshold (0 = off), 📊 daily report hour (or off), 🏦 bank details (or off) |
+| ⚙️ Settings | Minimum, maximum, currency, 🪫 low-balance alert threshold (0 = off; customers can choose their own level in the panel), 📊 daily report hour (or off), 🏦 bank details (or off) |
 
 **Account card buttons:** ⛔ Block / ✅ Unblock, 🔑 SIP password (type one or generate), 🌐 Enable / Disable WebRTC (next to each line's caller ID), 🎙 Enable / Disable recording, 📜 Enable / Disable CDR, 📦 Change plan, 📞 Calls, 🔗 Telegram invite, ✉️ Message.
 
@@ -510,6 +510,8 @@ Opened on its own (not inside MagnusBilling), the page is a full customer portal
 - **💳 Top up**: the customer's balance, a crypto top-up (amount buttons, promo codes) and their recent payments. It works like the payment website, but the account is always the logged-in customer's own.
 - **🔐 Telegram & security**:
   - **Connect Telegram** links the customer's Telegram to their account in one tap. They then get payment messages and low-balance alerts from the bot.
+  - **🔔 Low-balance alert**: customers choose their own level (off, 1, 2, 5, 10, 20, 50 or 100). Below it the bot warns them in Telegram (once per drop) and Home shows **⚠️ Your balance is low** with a Top up button. Until they choose, your `payments.low_balance` is used.
+  - **🔑 Change password**: the panel password, after typing the current one (5 tries per 15 minutes). SIP passwords do not change.
   - **Two-step login** lets customers turn on a login code from Google Authenticator (or a similar app) themselves. They scan a QR code, type one code, and it is on. MagnusBilling then asks for the code at their first login each day and from new IP addresses. They can turn it off with a current code.
 
 If only one Extra slot is free, only **Dashboard & support** is added. Top up and Telegram & security are also tabs on that page, so nothing is lost.
@@ -528,11 +530,16 @@ If only one Extra slot is free, only **Dashboard & support** is added. Top up an
 
 | Tab | What it does |
 | --- | --- |
-| 📊 Dashboard | How many customers (total, active, waiting for activation, blocked, new today / this week, low balance, linked to Telegram, called this week), the total balance, the newest sign-ups waiting for activation, calls and profit today / 7 days / 30 days, a 14-day chart, live calls, top customers today, top countries, top-ups, and unanswered support chats. It refreshes every minute |
-| 👥 Customers | Filter (active, pending, blocked, low balance, Telegram, new) and search by username, name, email or phone. Buttons: **Activate**, **Block / Unblock**, **± Credit** (adds or removes balance with a note), **✉️ Message**, **📞 Calls**, **📜 Show / Hide calls**. Below the list: **🧹 Set balances of inactive accounts to 0** |
+| 📊 Dashboard | How many customers (total, active, waiting for activation, blocked, new today / this week, low balance, linked to Telegram, called this week), the total balance, the newest sign-ups waiting for activation, **🟢 who is in the panel now**, calls and profit today / 7 days / 30 days, a 14-day chart, live calls, top customers today, top countries, top-ups, and unanswered support chats. It refreshes every minute |
+| 👥 Customers | Filter (🟢 in panel now, active, pending, blocked, low balance, Telegram, new) and search by username, name, email or phone. Each customer shows their last call and last login. Buttons: **👤 Details**, **Activate**, **Block / Unblock**, **± Credit** (adds or removes balance with a note), **✉️ Message**, **📞 Calls**, **📜 Show / Hide calls**. **⬇ CSV** downloads the list as you filtered it. Below the list: **🧹 Set balances of inactive accounts to 0** |
 | 💬 Inbox | Every support chat, from the panel and from the bot, in one list. Reply here and the answer goes to the panel and to the customer's Telegram. Telegram users who have no account yet show with their Telegram name. Saved replies sit above the reply box: one click fills it in |
 | 📣 Send message | Send to one customer, all active customers, customers with a low balance, or everyone who uses the bot. The form shows how many will get it. Choose a panel announcement (1–90 days), a Telegram message, or both. Telegram messages go out in the background with a progress bar. **⚡ Saved messages** fill the text and pick who gets it in one click |
 | 📞 Calls | All calls with profit, filter by customer and number, failed calls, ▶ recordings and a CSV download |
+| 🧾 Activity | Every change made by admins, in the panel and in the bot: credit, blocks, activations, call records, recordings, caller IDs, SIP and panel passwords, plans, messages, notes, balances set to 0. Who did it, for which account, when, and the details (amount, note…). Search by admin, account or action. Kept for a year |
+
+**🟢 Who is in the panel now.** The Dashboard lists the customers who have the panel open right now, with their balance, since when, the device (for example "Safari · iPhone") and the IP address, and which admins are online. Someone counts as online while the panel is open on their screen (the page checks in every minute) until they press **Log out** or close it for 3 minutes. **🟢 In panel now** in 👥 Customers shows the same customers with all their buttons. Only a short device label is kept, never the whole browser string.
+
+**👤 Details** opens a customer card under the customer: plan, join date, last call, panel visits (or last login), Telegram, calls and profit today / 7 / 30 days, each SIP line with whether a phone is connected now (with the phone's name and IP, from MagnusBilling's registrations), the latest balance changes, and a private **🗒 Admin note** (only admins see it; saving needs "update" on Users).
 
 **Call records are hidden until you turn them on.** Customers do not see their calls or call prices (no 📞 Calls tab, no call figures on Home, no CSV) until an admin turns call records on for the account: **📜 Show calls** on the customer in 👥 Customers, or **📜 Enable CDR** in the bot. It is the same switch, so it changes the panel and the bot together; **📜 Hide calls** turns it off again. Customers with Telegram are told when it is turned on. Admins always see all calls.
 
@@ -540,20 +547,22 @@ If only one Extra slot is free, only **Dashboard & support** is added. Top up an
 
 - **Blocked (inactive) accounts**: status inactive in MagnusBilling, with credit left.
 - **No calls and no top-ups for** 30, 60, 90, 180 or 365 days: any status, with credit left, no call and no paid top-up in that time, and created before that time (newer accounts are left alone).
+- **Not logged in for** 30, 60, 90, 180 or 365 days: the same, and also no panel login in that time (MagnusBilling's login log, `pkg_log`, and visits to this panel). Customers who call are always kept, even if they never log in, because many use only their phone. If MagnusBilling's login log does not reach back that far yet, it says so and changes nothing.
 
-**Check which accounts** lists them with their balance and the total, and nothing changes yet. **Set these N balances to 0** asks you to confirm, then takes each balance off with a MagnusBilling refill (note: "balance cleared, inactive account" or "balance cleared, no calls for N days"), 15 accounts at a time with a progress bar. Each account is checked again just before its balance is removed, and is only done once even if the page is opened twice. When it ends you can download a CSV of who was set to 0 and how much was removed. To give a balance back, use **± Credit**. It needs "create" on Refill, and does at most 5000 accounts and 5 runs an hour per admin.
+**Check which accounts** lists them with their balance and the total, and nothing changes yet. **Set these N balances to 0** asks you to confirm, then takes each balance off with a MagnusBilling refill (note: "balance cleared, inactive account", "balance cleared, no calls for N days" or "balance cleared, no login or calls for N days"), 15 accounts at a time with a progress bar. Each account is checked again just before its balance is removed, and is only done once even if the page is opened twice. When it ends you can download a CSV of who was set to 0 and how much was removed. To give a balance back, use **± Credit**. It needs "create" on Refill, and does at most 5000 accounts and 5 runs an hour per admin.
 
 **Saved messages.** Ten ready-made texts come with it: 💰 Low balance, 🛠 Maintenance, ⚠️ Route problem, ✅ Service restored, 📲 Connect Telegram (for all customers), and 👋 Welcome, 👀 Checking it, 📞 Call details, 🔧 Fixed, 💳 How to top up (for one customer). Change them, delete them or add your own (up to 60) in the **Saved messages** box on 📣 Send message, or write a message and press **💾 Save this text as a saved message**. They are shared by all admins. In the text, `{pay}` becomes the top-up page address, `{panel}` the panel address, `{bot}` the Telegram bot link and `{site}` your site name. Deleted starter texts do not come back on updates.
 
 Notes:
 
-- Buttons follow the admin's MagnusBilling rights: **Block** and **📜 Show / Hide calls** need "update" on Users, **± Credit** and **🧹 Set balances to 0** need "create" on Refill. Admins with full rights see everything.
+- Everything follows the admin's MagnusBilling rights. Seeing 👥 Customers needs "read" on Users, 📞 Calls, recordings and call figures "read" on CDR, 🧾 Activity "read" on Log Users. **Block**, **📜 Show / Hide calls** and notes need "update" on Users, **± Credit** and **🧹 Set balances to 0** need "create" on Refill. Tabs and buttons the admin may not use are not shown. Admins with full rights see everything.
 - Changes go through the MagnusBilling API, the same way as the bot's admin buttons, so they show in MagnusBilling's own logs. When a pending account is activated, its linked Telegram chats are told.
 - Recordings and CSV downloads need the page's own token, so a link cannot be reused from another site. Recordings play as MP3 when `ffmpeg` is installed.
 - Telegram support messages to the bot also appear in the Inbox. Admins still get them in Telegram, and **✍️ Reply** there works as before.
 - "Low balance" uses the same level as the bot's low-balance alerts (`payments.low_balance`, default 2, changeable in the bot under ⚙️ Settings). If alerts are turned off (0), the panel uses 1.00.
 - Large Telegram sends continue in the 5-minute cron job (`php bin/cli.php cron`), up to 2000 messages per run. Chats that blocked the bot are skipped next time.
 - Admins who were logged in before the update must log out and in once, so the page knows their MagnusBilling rights.
+- Security: every page tells the browser to run only this site's own scripts and to be framed only by this site (Content-Security-Policy), and to use HTTPS for a year once it has seen it (HSTS). Each two-step code works once. Payment and Telegram links open only when they are real web addresses. Recordings are limited to 120 per 10 minutes per login, CSV downloads to 10.
 
 ### How it fits in
 
