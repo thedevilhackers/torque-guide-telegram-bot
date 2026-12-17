@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# Customer-panel add-on for MagnusBilling 8: adds two menu items (with desktop icons) for customers:
+# Customer-panel add-on for MagnusBilling 8: adds up to three menu items (with desktop icons):
+#   📊 Dashboard & support  customers: home, calls, support chat; admins: dashboard, customers, inbox, send message, calls
 #   💳 Top up               balance, crypto top-up, recent payments
 #   🔐 Telegram & security  Connect Telegram, two-step login (Google Authenticator)
 #
@@ -134,7 +135,7 @@ printf '%s' "$plan" | php -r '
     }
     foreach ($p["busy"] as $slot => $url) { printf("  - slot \"%s\" is already used for %s, left alone\n", $slot, $url); }
     foreach ($p["groups"] as $g) {
-        printf("  ✓ group \"%s\": %s\n", $g["name"], (int) $g["id_user_type"] === 3 ? "customers see the items, with desktop icons" : "admins can open the items to preview them");
+        printf("  ✓ group \"%s\": %s\n", $g["name"], (int) $g["id_user_type"] === 3 ? "customers see the items, with desktop icons" : "admins see the items, with a desktop icon for Dashboard & support");
     }
 ' || die "Nothing was changed."
 if [[ -f $UNDO ]]; then

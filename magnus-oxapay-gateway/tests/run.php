@@ -1571,6 +1571,8 @@ test('panel add-on installer: menu items, permissions and exact undo', function 
         same(['action' => 'r', 'show_menu' => 1, 'createShortCut' => 1], array_map(static function ($v) { return is_numeric($v) ? (int) $v : $v; }, $row), "customer group $group");
     }
     same('crud', $pdo->query('SELECT action FROM pkg_group_module WHERE id_group = 1 AND id_module = 100')->fetchColumn(), 'admin rights not lowered');
+    same(1, (int) $pdo->query('SELECT createShortCut FROM pkg_group_module WHERE id_group = 1 AND id_module = 100')->fetchColumn(), 'admins get a desktop icon for the dashboard');
+    same(0, (int) $pdo->query('SELECT createShortCut FROM pkg_group_module WHERE id_group = 1 AND id_module = 101')->fetchColumn(), 'but not for Top up');
     same(0, (int) $pdo->query('SELECT COUNT(*) FROM pkg_group_module WHERE id_group = 2')->fetchColumn(), 'agents untouched');
 
     // Running it again keeps the first undo record, so undo still goes all the way back.

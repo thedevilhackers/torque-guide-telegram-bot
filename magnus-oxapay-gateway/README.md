@@ -500,7 +500,9 @@ Buy rates are only your cost. What customers pay comes from the plan's sell rate
 
 ## Customer-panel add-on (Dashboard, support, calls, top up, Telegram, two-step login)
 
-This adds up to three items to the MagnusBilling 8 panel menu. Customers also get a desktop icon for each.
+This adds up to three items to the MagnusBilling 8 panel menu. Customers also get a desktop icon for each. Admins get a desktop icon for **Dashboard & support**, and find the other two in the menu.
+
+You can also open the page straight away while logged in to the panel: `https://<your panel domain>/pay/panel/` (admins land on the admin dashboard).
 
 - **📊 Dashboard & support**: one page with tabs. Admins and customers see different tabs (below).
 - **💳 Top up**: the customer's balance, a crypto top-up (amount buttons, promo codes) and their recent payments. It works like the payment website, but the account is always the logged-in customer's own.

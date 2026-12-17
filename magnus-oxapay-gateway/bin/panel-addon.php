@@ -13,7 +13,8 @@
  * What "apply" changes, all recorded in the undo file:
  *   pkg_configuration  module_extra2 / module_extra3 / module_extra (the free ones) = the add-on page addresses
  *   pkg_module         those menu items get a name, an icon, and a place under Billing / Clients
- *   pkg_group_module   customer groups (and admin groups, to preview) may open them; customers get desktop icons
+ *   pkg_group_module   customer groups and admin groups may open them; customers get desktop icons for all of them,
+ *                      admins one for "Dashboard & support" (their admin dashboard)
  */
 
 declare(strict_types=1);
@@ -152,13 +153,14 @@ function apply(\PDO $db, string $addonPath, string $undoFile): array
             $undo['config'][$item['config']] = (string) rows($db, 'SELECT config_value FROM pkg_configuration WHERE config_key = ?', [$item['config']])[0]['config_value'];
         }
     }
+    // [group, module, customer group?, desktop icon?]
     $grants = [];
     foreach ($plan['groups'] as $group) {
         $client = (int) $group['id_user_type'] === 3;
         foreach ($plan['items'] as $item) {
-            $grants[] = [(int) $group['id'], $item['id'], $client];
+            $grants[] = [(int) $group['id'], $item['id'], $client, $client || $item['tab'] === 'home'];
             if ($client && !$item['parent_found'] && $item['parent_id'] > 0) {
-                $grants[] = [(int) $group['id'], $item['parent_id'], $client]; // the folder must be visible too
+                $grants[] = [(int) $group['id'], $item['parent_id'], $client, true]; // the folder must be visible too
             }
         }
     }
@@ -180,12 +182,12 @@ function apply(\PDO $db, string $addonPath, string $undoFile): array
                 [$item['label'], $item['icon'], $item['parent_id'], $item['id']]);
             rows($db, 'UPDATE pkg_configuration SET config_value = ? WHERE config_key = ?', [$item['url'], $item['config']]);
         }
-        foreach ($grants as [$groupId, $moduleId, $client]) {
+        foreach ($grants as [$groupId, $moduleId, $client, $icon]) {
             $exists = rows($db, 'SELECT 1 FROM pkg_group_module WHERE id_group = ? AND id_module = ?', [$groupId, $moduleId]) !== [];
             if (!$exists) {
                 rows($db, 'INSERT INTO pkg_group_module (id_group, id_module, action, show_menu, createShortCut, createQuickStart) VALUES (?, ?, ?, 1, ?, ?)',
-                    [$groupId, $moduleId, 'r', $client ? 1 : 0, $client ? 1 : 0]);
-            } elseif ($client) {
+                    [$groupId, $moduleId, 'r', $icon ? 1 : 0, $icon ? 1 : 0]);
+            } elseif ($icon) {
                 rows($db, 'UPDATE pkg_group_module SET show_menu = 1, createShortCut = 1, createQuickStart = 1 WHERE id_group = ? AND id_module = ?', [$groupId, $moduleId]);
             } else {
                 rows($db, 'UPDATE pkg_group_module SET show_menu = 1 WHERE id_group = ? AND id_module = ?', [$groupId, $moduleId]);
