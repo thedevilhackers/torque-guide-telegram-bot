@@ -25,6 +25,7 @@
 
   var links = {
     panel: function () { return panelPath(); },
+    portal: function () { return UC.portalPath(); },
     pay: function () { return cfg.payUrl; },
     terms: function () { return cfg.termsUrl; },
     "terms-emergency": function () { return cfg.termsUrl && cfg.termsUrl + "#emergency"; },
@@ -334,6 +335,17 @@
     if (path.charAt(0) !== "/") path = "/" + path;
     if (path.charAt(path.length - 1) !== "/") path += "/";
     return path;
+  };
+
+  // Where customers land after logging in: the add-on's customer portal, or the classic panel without it.
+  UC.portalPath = function () { return UC.addonPath() || panelPath(); };
+
+  // The page to open after login, from ?next= (only a path on this website), or "".
+  UC.nextPath = function () {
+    var next = "";
+    try { next = new URLSearchParams(location.search).get("next") || ""; } catch (e) { next = ""; }
+    if (!/^\/(?![\/\\])/.test(next) || /[\s\\]/.test(next) || /^\/login\//.test(next)) return "";
+    return next;
   };
 
   // The add-on's security token for the account logged in to the panel in this browser ("" when nobody is logged in).

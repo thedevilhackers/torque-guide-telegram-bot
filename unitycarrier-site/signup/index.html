@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
-  <link rel="stylesheet" href="/uc-assets/site.css?v=2">
+  <link rel="stylesheet" href="/uc-assets/site.css?v=3">
 </head>
 <body class="auth-page">
   <a class="skip" href="#content">Skip to content</a>
@@ -219,7 +219,7 @@
   </footer>
 
   <script src="/uc-assets/config.js"></script>
-  <script src="/uc-assets/site.js?v=2"></script>
+  <script src="/uc-assets/site.js?v=3"></script>
   <script>
     (function () {
       "use strict";
@@ -419,7 +419,7 @@
             if (!result.json || !result.json.success) throw new Error("login");
             // Logged in: the panel opens without a second login.
             $("done-login").textContent = "Open your panel";
-            $("done-login").href = UC.panelPath();
+            $("done-login").href = UC.portalPath();
             return UC.addonToken();
           })
           .then(function (token) {

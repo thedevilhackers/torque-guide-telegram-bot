@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
-  <link rel="stylesheet" href="/uc-assets/site.css?v=2">
+  <link rel="stylesheet" href="/uc-assets/site.css?v=3">
 </head>
 <body class="auth-page">
   <a class="skip" href="#content">Skip to content</a>
@@ -74,6 +74,31 @@
             </form>
           </div>
 
+          <div id="code-view" hidden>
+            <h1 id="code-title" tabindex="-1">Two-step login</h1>
+            <p class="sub" id="code-sub">Open Google Authenticator (or your authenticator app) and enter the 6-digit code for Unity Carrier.</p>
+
+            <div class="otp-setup" id="code-setup" hidden>
+              <div class="otp-qr" id="code-qr" aria-hidden="true"></div>
+              <div>
+                <p><strong>First time?</strong> Scan this QR code with Google Authenticator, Authy or Microsoft Authenticator.</p>
+                <p class="hint" id="code-secret-row" hidden>Can't scan it? Add this key by hand: <code id="code-secret"></code></p>
+              </div>
+            </div>
+
+            <form id="code-form" class="form-grid" novalidate>
+              <div class="field">
+                <label for="code">6-digit code</label>
+                <input class="input otp-input" id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" required>
+              </div>
+              <div id="code-notice" hidden></div>
+              <div class="form-actions">
+                <button class="btn btn-primary btn-lg btn-block" type="submit">Continue</button>
+                <p class="alt"><button class="link-btn" type="button" id="code-cancel">Log in with another account</button></p>
+              </div>
+            </form>
+          </div>
+
           <div id="forgot-view" hidden>
             <h1 id="forgot-title" tabindex="-1">Reset your password</h1>
             <p class="sub">You reset it in Telegram, from the Telegram connected to your account.</p>
@@ -94,7 +119,7 @@
           <div class="box">
             <h2>Also on Unity Carrier</h2>
             <ul class="bullets" style="margin-top:12px">
-              <li>Two-step login: if you turned it on, the panel asks for your Google Authenticator code next.</li>
+              <li>Two-step login: if you turned it on, we ask for your Google Authenticator code next.</li>
               <li>After 3 wrong passwords, login is locked for 5 minutes.</li>
               <li>New accounts are activated in Telegram: press Start in our bot, then tap Activate.</li>
             </ul>
@@ -121,7 +146,7 @@
       <nav aria-label="Footer">
         <a href="/">Home</a>
         <a href="/signup/">Create account</a>
-        <a href="/panel/" data-link="panel">Classic panel login</a>
+        <a href="/pay/panel/" data-link="portal">Customer panel</a>
         <a href="https://terms.unitycarrier.com/terms" data-link="terms">Terms</a>
       </nav>
       <p>© <span data-text="year">2026</span> Unity Carrier.</p>
@@ -129,7 +154,7 @@
   </footer>
 
   <script src="/uc-assets/config.js"></script>
-  <script src="/uc-assets/site.js?v=2"></script>
+  <script src="/uc-assets/site.js?v=3"></script>
   <script>
     (function () {
       "use strict";
@@ -147,12 +172,19 @@
         UC.notice(loginNotice, "warn", "<p>We could not reach the customer panel just now. Try again in a moment, or use the " + classic + ".</p>");
       });
 
+      var codeView = document.getElementById("code-view");
+      var codeForm = document.getElementById("code-form");
+      var codeInput = document.getElementById("code");
+      var codeNotice = document.getElementById("code-notice");
+
       function show(view) {
-        var forgot = view === "forgot";
-        loginView.hidden = forgot;
-        forgotView.hidden = !forgot;
-        if (forgot) {
+        loginView.hidden = view !== "login";
+        forgotView.hidden = view !== "forgot";
+        codeView.hidden = view !== "code";
+        if (view === "forgot") {
           document.getElementById("forgot-title").focus();
+        } else if (view === "code") {
+          codeInput.focus();
         } else {
           userInput.focus();
         }
@@ -190,8 +222,7 @@
             if (json && json.success) {
               UC.notice(loginNotice, "success", "<p>Logged in. Opening your panel…</p>");
               button.innerHTML = '<span class="spinner" aria-hidden="true"></span><span>Opening your panel…</span>';
-              window.location.href = UC.panelPath();
-              return;
+              return afterLogin(button);
             }
             UC.busy(button, false);
             if (json && json.msg) {
@@ -206,6 +237,106 @@
             UC.busy(button, false);
             UC.notice(loginNotice, "error", "<p>We could not reach the customer panel. Check your connection and try again, or use the " + classic + ".</p>");
           });
+      });
+
+      // Opens the customer portal (or the page the visitor came from). If the portal does not know this login,
+      // for example because it is not installed, the classic panel opens instead.
+      function openPanel() {
+        var next = UC.nextPath();
+        var portal = UC.addonPath();
+        if (!portal) { window.location.href = next || UC.panelPath(); return; }
+        UC.addonToken().then(function (token) {
+          window.location.href = token ? next || portal : UC.panelPath();
+        }, function () {
+          window.location.href = UC.panelPath();
+        });
+      }
+
+      // The panel asks for an authenticator code when two-step login is on (not again from the same IP the same day).
+      function afterLogin(button) {
+        return UC.panelPost("authentication/check", {}).then(function (result) {
+          var info = result.json || {};
+          if (info.checkGoogleAuthenticator && info.checkGoogleAuthenticator !== "false") {
+            UC.busy(button, false);
+            UC.notice(loginNotice);
+            askCode(info);
+            return;
+          }
+          openPanel();
+        }, function () {
+          openPanel();
+        });
+      }
+
+      // otpauth://totp/Name?secret=KEY from the panel's QR image address.
+      function otpUri(qrUrl) {
+        var text = String(qrUrl || "");
+        var match = /(?:[?&](?:data|chl)=)([^&]+)/.exec(text);
+        var uri = "";
+        try { uri = match ? decodeURIComponent(match[1].replace(/\+/g, " ")) : ""; } catch (e) { uri = ""; }
+        return /^otpauth:\/\//i.test(uri) ? uri : "";
+      }
+
+      function askCode(info) {
+        var setup = document.getElementById("code-setup");
+        var uri = info.newGoogleAuthenticator || info.showGoogleCode ? otpUri(info.googleAuthenticatorKey) : "";
+        setup.hidden = true;
+        if (uri) {
+          var secret = /[?&]secret=([A-Z2-7=]+)/i.exec(uri);
+          document.getElementById("code-secret").textContent = secret ? secret[1].replace(/(.{4})/g, "$1 ").trim() : "";
+          document.getElementById("code-secret-row").hidden = !secret;
+          UC.qr(document.getElementById("code-qr"), uri, "QR code for your authenticator app").then(function () {
+            setup.hidden = false;
+          }, function () {
+            setup.hidden = !secret;
+          });
+        }
+        codeInput.value = "";
+        UC.fieldError(codeInput, "");
+        UC.notice(codeNotice);
+        show("code");
+      }
+
+      codeInput.addEventListener("input", function () {
+        var digits = codeInput.value.replace(/\D/g, "").slice(0, 6);
+        if (digits !== codeInput.value) codeInput.value = digits;
+        if (digits.length === 6 && !codeForm.dataset.busy) codeForm.requestSubmit ? codeForm.requestSubmit() : codeForm.dispatchEvent(new Event("submit", { cancelable: true }));
+      });
+
+      codeForm.addEventListener("submit", function (event) {
+        event.preventDefault();
+        if (codeForm.dataset.busy) return;
+        var code = codeInput.value.replace(/\D/g, "");
+        UC.fieldError(codeInput, code.length === 6 ? "" : "Enter the 6-digit code from your app.");
+        if (code.length !== 6) { codeInput.focus(); return; }
+        var button = codeForm.querySelector("[type=submit]");
+        codeForm.dataset.busy = "1";
+        UC.notice(codeNotice);
+        UC.busy(button, true, "Checking…");
+        UC.panelPost("authentication/googleAuthenticator", { oneCode: code })
+          .then(function (result) {
+            if (result.json && result.json.success) {
+              UC.notice(codeNotice, "success", "<p>Code accepted. Opening your panel…</p>");
+              openPanel();
+              return;
+            }
+            delete codeForm.dataset.busy;
+            UC.busy(button, false);
+            UC.notice(codeNotice, "error", "<p>That code is not right. Codes change every 30 seconds: use the newest one, and check the time on your phone is set automatically.</p>");
+            codeInput.select();
+            codeInput.focus();
+          })
+          .catch(function () {
+            delete codeForm.dataset.busy;
+            UC.busy(button, false);
+            UC.notice(codeNotice, "error", "<p>We could not reach the customer panel. Check your connection and try again.</p>");
+          });
+      });
+
+      document.getElementById("code-cancel").addEventListener("click", function () {
+        fetch(UC.panelUrl("authentication/logoff"), { credentials: "same-origin", cache: "no-store" }).catch(function () {});
+        passInput.value = "";
+        show("login");
       });
 
     })();
