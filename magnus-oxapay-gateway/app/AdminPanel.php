@@ -248,6 +248,33 @@ final class AdminPanel
     }
 
     /**
+     * Turns a customer's call records (calls, prices, failed calls, recordings) on or off in the panel and in the bot.
+     *
+     * @return array<string,mixed> the customer after the change
+     */
+    public function setCallRecords(int $id, bool $on): array
+    {
+        $this->need('user', 'u', 'change customer accounts');
+        $customer = $this->customer($id);
+        $name = (string) $customer['username'];
+        $customers = $this->app->customers();
+        if ($customers->cdrAccess($name) !== $on) {
+            $customers->setCdrAccess($name, $on, 'panel:' . $this->admin);
+            if ($on && $this->app->telegramEnabled()) {
+                foreach ($customers->chatsForUsername($name) as $chat) {
+                    try {
+                        $this->app->telegram()->sendMessage($chat, '📜 <b>Call records are on</b> for your account <code>' . Web::e($name) . '</code>.'
+                            . "\nYou can now see your calls and their prices in the customer panel, and under 📞 My calls here.");
+                    } catch (\Throwable $e) {
+                    }
+                }
+            }
+        }
+
+        return $this->customer($id);
+    }
+
+    /**
      * Adds (positive) or removes (negative) credit through a MagnusBilling refill.
      *
      * @return array{customer:array<string,mixed>, slow:bool}
@@ -624,6 +651,7 @@ final class AdminPanel
             'created' => $date($row['creationdate'] ?? ''),
             'last_call' => $date($row['lastuse'] ?? ''),
             'telegram' => $this->linked[strtolower($username)] ?? 0,
+            'cdr' => $this->app->customers()->cdrAccess($username),
         ];
     }
 

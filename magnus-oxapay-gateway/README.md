@@ -518,8 +518,8 @@ If only one Extra slot is free, only **Dashboard & support** is added. Top up an
 
 | Tab | What it shows |
 | --- | --- |
-| 🏠 Home | Balance, calls and spend today / 7 days / 30 days, a 14-day chart, calls running now, the 5 latest calls, and announcements from you (they can hide them) |
-| 📞 Calls | Their call history with search by number, ▶ recordings and failed calls (both only if their MagnusBilling group may open call records), and a CSV download of 30 days |
+| 🏠 Home | Balance, shortcuts, and announcements from you (they can hide them). With call records on: calls and spend today / 7 days / 30 days, a 14-day chart, calls running now and the 5 latest calls |
+| 📞 Calls | Only with call records on: their call history with prices, search by number, failed calls, ▶ recordings and a CSV download of 30 days |
 | ☎️ SIP lines | Each of their SIP accounts with what a phone, softphone or PBX needs: username, password (hidden until **Show**), server, port, caller ID, codecs, and whether it is connected now. **Copy** buttons on each. Only their own lines; up to 30 password views per 10 minutes |
 | 💬 Support | A chat with you. Replies arrive here and in Telegram if they have linked it. Up to 8 messages per 10 minutes |
 | 💳 Top up, 🔐 Telegram & security | As above |
@@ -534,11 +534,13 @@ If only one Extra slot is free, only **Dashboard & support** is added. Top up an
 | 📣 Send message | Send to one customer, all active customers, customers with a low balance, or everyone who uses the bot. The form shows how many will get it. Choose a panel announcement (1–90 days), a Telegram message, or both. Telegram messages go out in the background with a progress bar. **⚡ Saved messages** fill the text and pick who gets it in one click |
 | 📞 Calls | All calls with profit, filter by customer and number, failed calls, ▶ recordings and a CSV download |
 
+**Call records are hidden until you turn them on.** Customers do not see their calls or call prices (no 📞 Calls tab, no call figures on Home, no CSV) until an admin turns call records on for the account: **📜 Show calls** on the customer in 👥 Customers, or **📜 Enable CDR** in the bot. It is the same switch, so it changes the panel and the bot together; **📜 Hide calls** turns it off again. Customers with Telegram are told when it is turned on. Admins always see all calls.
+
 **Saved messages.** Ten ready-made texts come with it: 💰 Low balance, 🛠 Maintenance, ⚠️ Route problem, ✅ Service restored, 📲 Connect Telegram (for all customers), and 👋 Welcome, 👀 Checking it, 📞 Call details, 🔧 Fixed, 💳 How to top up (for one customer). Change them, delete them or add your own (up to 60) in the **Saved messages** box on 📣 Send message, or write a message and press **💾 Save this text as a saved message**. They are shared by all admins. In the text, `{pay}` becomes the top-up page address, `{panel}` the panel address, `{bot}` the Telegram bot link and `{site}` your site name. Deleted starter texts do not come back on updates.
 
 Notes:
 
-- Buttons follow the admin's MagnusBilling rights: **Block** needs "update" on Users, **± Credit** needs "create" on Refill. Admins with full rights see everything.
+- Buttons follow the admin's MagnusBilling rights: **Block** and **📜 Show / Hide calls** need "update" on Users, **± Credit** needs "create" on Refill. Admins with full rights see everything.
 - Changes go through the MagnusBilling API, the same way as the bot's admin buttons, so they show in MagnusBilling's own logs. When a pending account is activated, its linked Telegram chats are told.
 - Recordings and CSV downloads need the page's own token, so a link cannot be reused from another site. Recordings play as MP3 when `ffmpeg` is installed.
 - Telegram support messages to the bot also appear in the Inbox. Admins still get them in Telegram, and **✍️ Reply** there works as before.

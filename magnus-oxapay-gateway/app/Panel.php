@@ -193,12 +193,29 @@ final class Panel
     // ------------------------------------------------------------------ calls
 
     /**
+     * Whether the customer may see their call records and call prices. They are hidden until an admin turns them
+     * on for the account (📜 Call records, the same switch as in the bot). Admins always may.
+     */
+    public function callsAllowed(): bool
+    {
+        return $this->isAdmin() || $this->app->customers()->cdrAccess($this->username());
+    }
+
+    private function needCalls(): void
+    {
+        if (!$this->callsAllowed()) {
+            throw new UserError('not_allowed', 'Call records are not turned on for your account. Ask support if you need them.', 403);
+        }
+    }
+
+    /**
      * The customer's call totals (today, 7 and 30 days), the last 14 days and the latest calls, for 🏠 Home and 📞 Calls.
      *
      * @return array<string,mixed>
      */
     public function callStats(): array
     {
+        $this->needCalls();
         $log = new CallLog($this->app, $this->magnus);
         $username = $this->username();
 
@@ -211,18 +228,16 @@ final class Panel
     }
 
     /**
-     * The customer's own calls. Calls that did not connect and recordings only when an admin turned on
-     * detailed call records for the account (the same switch as in the bot).
+     * The customer's own calls, with prices, failed calls and recordings. Only when an admin turned on call
+     * records for the account (the same switch as in the bot).
      *
      * @return array{calls:list<array<string,mixed>>, more:bool, detail:bool}
      */
     public function calls(bool $failed, int $before, string $number, int $limit = 25): array
     {
+        $this->needCalls();
         $username = $this->username();
-        $detail = $this->app->customers()->cdrAccess($username);
-        if ($failed && !$detail) {
-            throw new UserError('not_allowed', 'Details of calls that did not connect are not turned on for your account. Ask support if you need them.', 403);
-        }
+        $detail = true;
         $page = (new CallLog($this->app, $this->magnus))->recent($failed, $username, max(0, $before), $limit, $number);
         $recordings = $detail && !$failed ? $this->app->recordings()->find($page['username'], array_column($page['calls'], 'uniqueid')) : [];
         $calls = [];

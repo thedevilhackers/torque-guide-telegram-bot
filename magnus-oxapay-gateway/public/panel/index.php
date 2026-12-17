@@ -84,6 +84,9 @@ if (!$isPost && (isset($_GET['rec']) || isset($_GET['export']))) {
         // CSV of the last 30 days of answered calls.
         $username = $panel->isAdmin() ? trim((string) ($_GET['user'] ?? '')) : $panel->username();
         $panel->account();
+        if (!$panel->callsAllowed()) {
+            $fail(403, 'Call records are not turned on for your account. Ask support if you need them.');
+        }
         if (!$app->db()->rateLimit('panel_export:' . $session['id_user'], 10, 600)) {
             $fail(429, 'Too many downloads. Please wait a few minutes.');
         }
@@ -202,6 +205,9 @@ if ($isPost) {
             case 'user_credit':
                 $result = $panel->admin()->credit($int('id'), $str('amount'), $str('note'));
                 break;
+            case 'user_cdr':
+                $result = $panel->admin()->setCallRecords($int('id'), !empty($input['on']));
+                break;
             case 'inbox':
                 $result = $panel->admin()->inbox(!empty($input['waiting']), $str('q'));
                 break;
@@ -294,6 +300,10 @@ if ($isAdmin) {
     $tab = isset($adminTabs[$tab]) || $tab === 'topup' ? $tab : 'dash';
     $tabs = $adminTabs;
 } else {
+    // Calls and call prices only when an admin turned call records on for the account (as in the bot).
+    if ($view === null || empty($view['cdr'])) {
+        unset($customerTabs['calls']);
+    }
     $tab = isset($customerTabs[$tab]) ? $tab : 'home';
     $tabs = $customerTabs;
 }
@@ -351,7 +361,7 @@ $client['login'] = $siteLogin !== '' ? $siteLogin : $magnusPath;
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=<?= Settings::THEME_FONTS[$theme] ?>&display=swap">
-    <link rel="stylesheet" href="panel.css?v=5">
+    <link rel="stylesheet" href="panel.css?v=6">
 </head>
 <body>
 <div class="backdrop" aria-hidden="true"></div>
@@ -431,17 +441,21 @@ $client['login'] = $siteLogin !== '' ? $siteLogin : $magnusPath;
         <?php if ($tab === 'home'): ?>
             <section class="tiles">
                 <a class="tile" href="?tab=topup"><span class="ico">💳</span><b>Top up</b><small>Add credit with crypto</small></a>
-                <a class="tile" href="?tab=calls"><span class="ico">📞</span><b>My calls</b><small>History, minutes and spending</small></a>
+                <?php if (!empty($view['cdr'])): ?>
+                    <a class="tile" href="?tab=calls"><span class="ico">📞</span><b>My calls</b><small>History, minutes and spending</small></a>
+                <?php endif; ?>
                 <a class="tile" href="?tab=sip"><span class="ico">☎️</span><b>SIP lines</b><small>Login details for your phone or PBX</small></a>
                 <a class="tile" href="?tab=support"><span class="ico">💬</span><b>Support<?= $badge((int) $view['support_unread']) ?></b><small><?= (int) $view['support_unread'] > 0 ? 'New reply from our team' : 'Chat with our team' ?></small></a>
                 <a class="tile" href="?tab=security"><span class="ico">🔐</span><b>Telegram &amp; security</b><small><?= $view['telegram']['linked'] > 0 ? 'Telegram connected' : 'Connect Telegram' ?> · two-step <?= $view['two_step'] ? 'on' : 'off' ?></small></a>
             </section>
-            <section class="card">
-                <div class="row"><h2>Your calls</h2><a class="small" href="?tab=calls">See all calls →</a></div>
-                <div class="stats" id="home-stats"><p class="muted small">Loading…</p></div>
-                <div class="chart" id="home-chart" aria-label="Spending in the last 14 days"></div>
-                <ul class="call-list" id="home-calls"></ul>
-            </section>
+            <?php if (!empty($view['cdr'])): ?>
+                <section class="card">
+                    <div class="row"><h2>Your calls</h2><a class="small" href="?tab=calls">See all calls →</a></div>
+                    <div class="stats" id="home-stats"><p class="muted small">Loading…</p></div>
+                    <div class="chart" id="home-chart" aria-label="Spending in the last 14 days"></div>
+                    <ul class="call-list" id="home-calls"></ul>
+                </section>
+            <?php endif; ?>
             <?php if ($view['telegram']['enabled'] && $view['telegram']['linked'] === 0): ?>
                 <section class="card hint">
                     <h2>Get alerts in Telegram</h2>
@@ -507,7 +521,7 @@ $client['login'] = $siteLogin !== '' ? $siteLogin : $magnusPath;
                 <div class="toolbar">
                     <div class="seg" role="group" aria-label="Which calls">
                         <button type="button" class="on" data-kind="answered">Answered</button>
-                        <?php if (!empty($view['cdr'])): ?><button type="button" data-kind="failed">Not connected</button><?php endif; ?>
+                        <button type="button" data-kind="failed">Not connected</button>
                     </div>
                     <input type="search" id="call-search" placeholder="Search a number" inputmode="tel" aria-label="Search a number">
                     <a class="btn light" id="call-csv" href="#">⬇ CSV · 30 days</a>
@@ -812,6 +826,6 @@ $client['login'] = $siteLogin !== '' ? $siteLogin : $magnusPath;
 <script type="application/json" id="panel-config"><?= json_encode($client, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
 <script src="qrcode.js?v=1.4.4"></script>
 <script src="panel.js?v=5"></script>
-<script src="panel-app.js?v=2"></script>
+<script src="panel-app.js?v=3"></script>
 </body>
 </html>

@@ -212,7 +212,7 @@
 
     // ------------------------------------------------------------ customer: home
 
-    if (!cfg.admin && cfg.tab === 'home') {
+    if (!cfg.admin && cfg.tab === 'home' && $('home-stats')) {
         post('home').then(function (data) {
             periodStats($('home-stats'), data.periods, false, data.live);
             barChart($('home-chart'), data.daily, 'Spending, last 14 days');
@@ -640,7 +640,8 @@
                 card.appendChild(el('div', { class: 'u-main' }, [
                     el('div', { class: 'u-name' }, [
                         el('b', { text: c.username }), ' ', statusBadge(c.status),
-                        c.telegram ? el('span', { class: 'badge tg', title: 'Telegram connected', text: '✈ Telegram' }) : null
+                        c.telegram ? el('span', { class: 'badge tg', title: 'Telegram connected', text: '✈ Telegram' }) : null,
+                        c.cdr ? el('span', { class: 'badge cdr', title: 'This customer sees their calls and call prices', text: '📜 Call records' }) : null
                     ]),
                     el('small', { class: 'muted', text: details })
                 ]));
@@ -665,6 +666,25 @@
                         if (!form.hidden) form.querySelector('input').focus();
                     });
                     actions.appendChild(cb);
+                }
+                if (can.block) {
+                    var rb = el('button', { type: 'button', class: 'mini', text: c.cdr ? '📜 Hide calls' : '📜 Show calls',
+                        title: c.cdr ? 'Hide calls and call prices from this customer (panel and bot)' : 'Let this customer see their calls and call prices (panel and bot)' });
+                    rb.addEventListener('click', function () {
+                        var on = !c.cdr;
+                        if (!confirmText(on
+                            ? 'Show call records to ' + c.username + '?\nIn the panel and the bot they will see all their calls with prices, failed calls and recordings.'
+                            : 'Hide call records from ' + c.username + '?\nTheir calls and call prices disappear from the panel and from the bot\u2019s detailed list.')) return;
+                        busy(rb, true, 'Saving…');
+                        post('user_cdr', { id: c.id, on: on }).then(function (after) {
+                            paint(after);
+                            say($('users-msg'), 'Call records are ' + (after.cdr ? 'on' : 'off') + ' for ' + after.username + '.', 'ok');
+                        }).catch(function (err) {
+                            busy(rb, false);
+                            say($('users-msg'), err.message, 'err');
+                        });
+                    });
+                    actions.appendChild(rb);
                 }
                 actions.appendChild(link('?tab=inbox&thread=' + encodeURIComponent(c.username.toLowerCase()), '✉️ Message', 'mini'));
                 actions.appendChild(link('?tab=calls&user=' + encodeURIComponent(c.username), '📞 Calls', 'mini'));

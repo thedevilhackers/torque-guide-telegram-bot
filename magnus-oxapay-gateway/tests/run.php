@@ -3022,15 +3022,20 @@ test('panel admin: dashboard, customer list, activate/block, credit and permissi
 test('panel calls: customers see their own calls, admins everyone\'s, with filters and totals', function () {
     [$app, $fake, $pdo] = adminApp();
     $alice = panelFor($app, $pdo, 7, 'alice');
+    check(!$alice->callsAllowed(), 'hidden until an admin turns call records on');
+    throwsUserError(function () use ($alice) { $alice->calls(false, 0, ''); }, 'not_allowed');
+    throwsUserError(function () use ($alice) { $alice->calls(true, 0, ''); }, 'not_allowed');
+    throwsUserError(function () use ($alice) { $alice->callStats(); }, 'not_allowed');
+    same(false, $alice->overview()['cdr']);
+    same(null, $alice->recording(2), 'no recordings without call records');
+    $app->customers()->setCdrAccess('alice', true, 'test');
+    check($alice->callsAllowed(), 'on after the admin switch');
     $page = $alice->calls(false, 0, '');
     same(['447700900124', '447700900123'], array_column($page['calls'], 'number'), 'own calls, newest first');
-    same(false, $page['detail']);
+    same(true, $page['detail']);
     check(!array_key_exists('trunk', $page['calls'][0]) && !array_key_exists('username', $page['calls'][0]), 'no trunk or account names');
     same('United Kingdom', $page['calls'][0]['country']['name']);
     same(['447700900123'], array_column($alice->calls(false, 0, '+44 7700 900123')['calls'], 'number'), 'search by number');
-    throwsUserError(function () use ($alice) { $alice->calls(true, 0, ''); }, 'not_allowed');
-    same(null, $alice->recording(2), 'no recordings without detailed records');
-    $app->customers()->setCdrAccess('alice', true, 'test');
     $failed = $alice->calls(true, 0, '');
     check(strpos($failed['calls'][0]['status'], 'Busy · cause 17: busy') === 0, 'failure reason');
     $stats = $alice->callStats();
@@ -3057,6 +3062,23 @@ test('panel calls: customers see their own calls, admins everyone\'s, with filte
     $export = iterator_to_array((new \Gateway\CallLog($app, new \Gateway\MagnusDb($app, $pdo)))->export('alice', 30), false);
     same(['447700900124', '447700900123'], array_column($export, 'number'));
     same('United Kingdom', $export[0]['country']);
+});
+
+test('panel calls: admins turn a customer\'s call records on and off (the same switch as the bot)', function () {
+    [$app, $fake, $pdo] = adminApp();
+    $root = panelFor($app, $pdo, 1, 'root', true);
+    check($root->callsAllowed(), 'admins always see calls');
+    $admin = $root->admin();
+    $row = $admin->customerByUsername('alice');
+    same(false, $row['cdr']);
+    $after = $admin->setCallRecords((int) $row['id'], true);
+    same(true, $after['cdr']);
+    check($app->customers()->cdrAccess('alice'), 'the bot sees the same switch');
+    same(true, $admin->customersList('', 'alice', 0)['customers'][0]['cdr']);
+    same(false, $admin->setCallRecords((int) $row['id'], false)['cdr']);
+    check(!$app->customers()->cdrAccess('alice'), 'off again');
+    $limited = panelFor($app, $pdo, 1, 'root', true, ['user' => 'r', 'refill' => 'r'])->admin();
+    throwsUserError(function () use ($limited, $row) { $limited->setCallRecords((int) $row['id'], true); }, 'forbidden');
 });
 
 test('panel calls: recordings only for the account they belong to', function () {
