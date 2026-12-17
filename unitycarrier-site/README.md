@@ -40,6 +40,16 @@ bash /root/uc-site/unitycarrier-site/install.sh --undo /root/unitycarrier-site-b
 
 MagnusBilling's old `index.php` (which redirects to the panel) stays in place. Apache shows `index.html` first, so the new home page replaces the redirect.
 
+### HTTPS for the domain without www
+
+If `https://unitycarrier.com` (without www) shows "Not secure", the certificate covers only `www.unitycarrier.com`. This script gives the bare domain its own free Let's Encrypt certificate and sends every visit to `https://www.unitycarrier.com`:
+
+```bash
+bash /root/uc-site/unitycarrier-site/https-apex.sh
+```
+
+It backs up `/etc/apache2` first, adds one Apache site (`unitycarrier-apex.conf`), and takes `unitycarrier.com` out of another site's `ServerAlias` if it is there. It then tests the result. The certificate renews by itself. `--check` only shows what it would do; `--undo` removes the site again. The DNS of `unitycarrier.com` must point to the server, and port 80 must be open.
+
 ## Settings
 
 Edit `/var/www/html/uc-assets/config.js` on the server. You can change the panel path, payment page, terms link, Telegram bot, SIP server shown to customers, and the webphone server.
