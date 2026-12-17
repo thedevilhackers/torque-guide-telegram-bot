@@ -56,6 +56,13 @@
       value = texts[el.getAttribute("data-text")] && texts[el.getAttribute("data-text")]();
       if (value !== undefined && value !== null && value !== "") el.textContent = value;
     }
+    // Lines about optional bot features are hidden when config.js turns that feature off.
+    var features = cfg.features || {};
+    var featureEls = document.querySelectorAll("[data-feature]");
+    for (i = 0; i < featureEls.length; i += 1) {
+      el = featureEls[i];
+      if (features[el.getAttribute("data-feature")] === false) el.hidden = true;
+    }
   }
 
   // ---------------------------------------------------------------- small helpers

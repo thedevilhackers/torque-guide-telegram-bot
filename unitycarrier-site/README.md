@@ -42,7 +42,9 @@ MagnusBilling's old `index.php` (which redirects to the panel) stays in place. A
 
 ## Settings
 
-Edit `/var/www/html/uc-assets/config.js` on the server. You can change the panel path, payment page, terms link, Telegram bot, SIP server shown to customers, and the webphone server. Changes show after a page refresh.
+Edit `/var/www/html/uc-assets/config.js` on the server. You can change the panel path, payment page, terms link, Telegram bot, SIP server shown to customers, and the webphone server.
+
+The home page lists what the customer panel and the Telegram bot can do. Some bot features are optional. If one is off in your bot, set it to `false` under `features` in `config.js` and its lines are hidden: `bankTransfer`, `bundles`, `referrals`, `callRecordings`. If your `config.js` is older and has no `features`, everything is shown. Changes show after a page refresh.
 
 ## What MagnusBilling needs
 

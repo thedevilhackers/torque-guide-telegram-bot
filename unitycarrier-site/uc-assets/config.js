@@ -24,6 +24,14 @@ window.UC_CONFIG = {
   // Telegram bot username, without the @.
   telegramBot: "UNITYPAYMENT_BOT",
 
+  // Optional bot features listed on the home page. Set one to false if it is off in your bot, and its lines are hidden.
+  features: {
+    bankTransfer: true,   // bank details set in the bot's admin Settings
+    bundles: true,        // at least one minute bundle on sale
+    referrals: true,      // Invite friends turned on
+    callRecordings: true  // call records and recordings turned on for customers
+  },
+
   // SIP server customers put in their phone, softphone or PBX.
   sipServer: "unitycarrier.com",
   sipPort: "5060",

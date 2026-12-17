@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
-  <link rel="stylesheet" href="/uc-assets/site.css">
+  <link rel="stylesheet" href="/uc-assets/site.css?v=2">
   <script>
     if ("IntersectionObserver" in window && !(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches)) {
       document.documentElement.classList.add("motion");
@@ -43,6 +43,7 @@
       <nav class="nav" aria-label="Main">
         <a href="#what">What we do</a>
         <a href="#how">How to use</a>
+        <a href="#features">Features</a>
         <a href="/webphone/">Webphone</a>
         <a href="#about">About</a>
         <a href="#faq">FAQ</a>
@@ -148,7 +149,7 @@
           <div class="card spot reveal">
             <span class="icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m22 3-9.5 9.5M22 3l-6.5 18-3-8.5L4 9.5 22 3z"/></svg></span>
             <h3>Telegram bot</h3>
-            <p>You activate your new account in <a href="https://t.me/UNITYPAYMENT_BOT" data-link="telegram" data-text="telegram">@UNITYPAYMENT_BOT</a>, which also connects it. Top up, see payments and get low-balance alerts there.</p>
+            <p>You activate your new account in <a href="https://t.me/UNITYPAYMENT_BOT" data-link="telegram" data-text="telegram">@UNITYPAYMENT_BOT</a>, which also connects it. Top up, see payments and get low-balance alerts there. <a href="#features">See everything it does</a>.</p>
           </div>
         </div>
       </div>
@@ -168,7 +169,7 @@
           </li>
           <li class="reveal">
             <h3>Log in</h3>
-            <p>Open your <a href="/login/">customer panel</a> to see your balance, SIP line and call records.</p>
+            <p>Open your <a href="/login/">customer panel</a> to see your balance, SIP line and call records, and to chat with support.</p>
           </li>
           <li class="reveal">
             <h3>Add balance</h3>
@@ -201,6 +202,76 @@
       </div>
     </section>
 
+    <section class="section" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <span class="kicker">Panel and Telegram bot</span>
+          <h2 id="features-title">Manage everything yourself</h2>
+          <p>Use your customer panel on the web or our Telegram bot. Your balance, calls, payments and support chat are in both.</p>
+        </div>
+
+        <div class="suite">
+          <article class="suite-box reveal" aria-labelledby="suite-panel">
+            <div class="suite-head">
+              <span class="icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg></span>
+              <div class="suite-title">
+                <h3 id="suite-panel">Customer panel</h3>
+                <p>Log in and open <strong>Dashboard &amp; support</strong> in the menu.</p>
+              </div>
+              <a class="btn" href="/login/">Log in</a>
+            </div>
+            <ul class="feat">
+              <li><span class="em" aria-hidden="true">📊</span><span><strong>Dashboard</strong><span class="d">Your balance, calls and spend for today, 7 and 30 days, a 14-day chart and your latest calls.</span></span></li>
+              <li><span class="em" aria-hidden="true">📞</span><span><strong>Call records</strong><span class="d">Every call with its cost. Search by number and download a spreadsheet (CSV) of the last 30 days.</span></span></li>
+              <li data-feature="callRecordings"><span class="em" aria-hidden="true">▶️</span><span><strong>Recordings and failed calls</strong><span class="d">Play your call recordings and see why a call failed, when this is turned on for your account.</span></span></li>
+              <li><span class="em" aria-hidden="true">💬</span><span><strong>Support chat</strong><span class="d">Message our team from the panel. Replies show there and in Telegram if you have connected it.</span></span></li>
+              <li><span class="em" aria-hidden="true">📣</span><span><strong>News from us</strong><span class="d">Announcements and offers on your home page. Hide them once you have read them.</span></span></li>
+              <li><span class="em" aria-hidden="true">💳</span><span><strong>Top up</strong><span class="d">Add balance with crypto, use a promo code and see your payments.</span></span></li>
+              <li><span class="em" aria-hidden="true">🔐</span><span><strong>Telegram and security</strong><span class="d">Connect Telegram in one tap and turn on two-step login with Google Authenticator.</span></span></li>
+              <li><span class="em" aria-hidden="true">☎️</span><span><strong>SIP lines</strong><span class="d">Your SIP username, password and caller ID for your phone, softphone or PBX.</span></span></li>
+            </ul>
+          </article>
+
+          <article class="suite-box violet reveal" aria-labelledby="suite-bot">
+            <div class="suite-head">
+              <span class="icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m22 3-9.5 9.5M22 3l-6.5 18-3-8.5L4 9.5 22 3z"/></svg></span>
+              <div class="suite-title">
+                <h3 id="suite-bot">Telegram bot</h3>
+                <p><a href="https://t.me/UNITYPAYMENT_BOT" data-link="telegram" data-text="telegram">@UNITYPAYMENT_BOT</a>, your account in one chat.</p>
+              </div>
+              <a class="btn btn-primary" href="https://t.me/UNITYPAYMENT_BOT" data-link="telegram">Open the bot</a>
+            </div>
+            <ul class="feat">
+              <li><span class="em" aria-hidden="true">🚀</span><span><strong>Activate in a minute</strong><span class="d"><a href="/signup/">Sign up</a>, press <strong>Start</strong> in the bot and tap <strong>✅ Activate</strong>. Your account, SIP line and Telegram are ready.</span></span></li>
+              <li><span class="em" aria-hidden="true">💳</span><span><strong>Top up with crypto</strong><span class="d">Pay with USDT, BTC, ETH and more. Your balance is added automatically and the bot tells you.</span></span></li>
+              <li><span class="em" aria-hidden="true">⚡</span><span><strong>Never run out of credit</strong><span class="d">Low-balance alerts with one-tap top-up buttons. Repeat your last amount in one tap.</span></span></li>
+              <li><span class="em" aria-hidden="true">🎟</span><span><strong>Promo codes</strong><span class="d">Extra credit when you top up with a code.</span></span></li>
+              <li data-feature="bankTransfer"><span class="em" aria-hidden="true">🏦</span><span><strong>Bank transfer</strong><span class="d">Pay by bank and send your receipt right in the chat.</span></span></li>
+              <li data-feature="bundles"><span class="em" aria-hidden="true">📦</span><span><strong>Minute bundles</strong><span class="d">Buy minute packages with crypto.</span></span></li>
+              <li data-feature="referrals"><span class="em" aria-hidden="true">🎁</span><span><strong>Invite friends</strong><span class="d">Share your link and get bonus credit when they top up.</span></span></li>
+              <li><span class="em" aria-hidden="true">👤</span><span><strong>My account</strong><span class="d">Your balance, SIP lines, caller ID and latest top-ups.</span></span></li>
+              <li><span class="em" aria-hidden="true">🧾</span><span><strong>My payments</strong><span class="d">Every payment, and the status of any order.</span></span></li>
+              <li><span class="em" aria-hidden="true">📞</span><span><strong>My calls</strong><span class="d">Your recent calls<span data-feature="callRecordings">, with full call records and recordings when they are turned on for you</span>.</span></span></li>
+              <li><span class="em" aria-hidden="true">🔑</span><span><strong>Forgot your password?</strong><span class="d">Make a new one or choose your own, right in the chat.</span></span></li>
+              <li><span class="em" aria-hidden="true">🆘</span><span><strong>Support</strong><span class="d">Message our team directly from the bot.</span></span></li>
+            </ul>
+            <h4 class="cmds-title">Commands you can type</h4>
+            <ul class="cmds">
+              <li><code>/topup</code> Top up</li>
+              <li><code>/myaccount</code> Balance, SIP lines, caller ID</li>
+              <li><code>/myorders</code> My payments</li>
+              <li><code>/status</code> Check a payment</li>
+              <li data-feature="bundles"><code>/bundles</code> Minute bundles</li>
+              <li data-feature="referrals"><code>/invite</code> Invite friends</li>
+              <li><code>/password</code> New panel password</li>
+              <li><code>/support</code> Message support</li>
+              <li><code>/help</code> Menu and help</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
     <section class="section" id="about" aria-labelledby="about-title">
       <div class="wrap founded">
         <p class="year grad reveal" aria-hidden="true" data-text="founded">2020</p>
@@ -211,7 +282,7 @@
           <ul class="timeline">
             <li><strong>Self-service:</strong> accounts, SIP lines, balance and call records in one panel.</li>
             <li><strong>Secure by default:</strong> two-step login with Google Authenticator, and repeated wrong passwords lock login for 5 minutes.</li>
-            <li><strong>Support where you are:</strong> on Telegram.</li>
+            <li><strong>Support where you are:</strong> chat with us in your panel or on Telegram.</li>
           </ul>
         </div>
       </div>
@@ -252,6 +323,14 @@
             <summary>I forgot my password. What now?</summary>
             <div><p>Reset it in Telegram: open <a href="https://t.me/UNITYPAYMENT_BOT?start=pw" data-link="telegramPassword" data-text="telegram">@UNITYPAYMENT_BOT</a>, tap <strong>🔑 Password</strong> and choose a new one. It works from the Telegram connected to your account. Otherwise, message us on Telegram.</p></div>
           </details>
+          <details class="reveal">
+            <summary>How do I contact support?</summary>
+            <div><p>Log in to your panel, open <strong>Dashboard &amp; support</strong> in the menu and choose the <strong>Support</strong> tab. Or open <a href="https://t.me/UNITYPAYMENT_BOT" data-link="telegram" data-text="telegram">@UNITYPAYMENT_BOT</a> and tap <strong>🆘 Support</strong>. If your Telegram is connected, our replies show in both places.</p></div>
+          </details>
+          <details class="reveal">
+            <summary>Where do I see my calls and what they cost?</summary>
+            <div><p>In your panel under <strong>Dashboard &amp; support</strong>, on the <strong>Calls</strong> tab. Search by number or download the last 30 days as a spreadsheet (CSV). In Telegram, tap <strong>📞 My calls</strong>.</p></div>
+          </details>
         </div>
       </div>
     </section>
@@ -263,6 +342,10 @@
           <h2 id="help-title">We are here to help</h2>
         </div>
         <div class="support reveal">
+          <a class="endpoint" href="/login/">
+            <span class="icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
+            <span><span class="ep-label">Customer panel</span><span class="ep-value">Support chat</span></span>
+          </a>
           <a class="endpoint" href="https://t.me/UNITYPAYMENT_BOT" data-link="telegram">
             <span class="icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m22 3-9.5 9.5M22 3l-6.5 18-3-8.5L4 9.5 22 3z"/></svg></span>
             <span><span class="ep-label">Telegram</span><span class="ep-value" data-text="telegram">@UNITYPAYMENT_BOT</span></span>
@@ -311,6 +394,6 @@
   </footer>
 
   <script src="/uc-assets/config.js"></script>
-  <script src="/uc-assets/site.js"></script>
+  <script src="/uc-assets/site.js?v=2"></script>
 </body>
 </html>
