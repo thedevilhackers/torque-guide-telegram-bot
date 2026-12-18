@@ -188,7 +188,21 @@ final class Panel
             'notices' => $this->app->support()->notices((string) $user['username']),
             'cdr' => $this->app->customers()->cdrAccess((string) $user['username']),
             'alert' => $this->alert(),
+            'callerid' => $this->app->customers()->callerIdAccess((string) $user['username']),
         ];
+    }
+
+    /**
+     * The customer changes the caller ID of one of their SIP lines, when an admin allowed it for the account.
+     *
+     * @return array{name:string, callerid:string, slow:bool}
+     */
+    public function setCallerId(string $line, string $callerId): array
+    {
+        $this->limit('panel_cid', 20, 600, 'Too many attempts. Please wait a few minutes.');
+        $result = $this->app->adminTools()->customerSetCallerId($this->account(), $line, $callerId, 'panel');
+
+        return ['name' => (string) $result['sip']['name'], 'callerid' => (string) ($result['sip']['callerid'] ?? ''), 'slow' => $result['slow']];
     }
 
     // ------------------------------------------------------------- presence

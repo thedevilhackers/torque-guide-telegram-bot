@@ -231,6 +231,7 @@ Open `https://www.unitycarrier.com/pay/`, enter a username and an amount, and pa
 | Admin | `/callerid <sip> <number>` | Changes a SIP account's caller ID (digits, optional +). MagnusBilling regenerates its SIP config right away. |
 | Admin | `/recording <username> [on\|off]` | Shows or changes call recording for all SIP lines of a customer. See [Call recording](#call-recording-and-call-records-per-customer). |
 | Admin | `/cdr <username> [on\|off]` | Shows or changes the detailed call records (with recordings) in that customer's bot |
+| Admin | `/cidaccess <username> [on\|off]` | Lets that customer change the caller ID of their own SIP lines (panel and bot), or locks it again. See [Caller ID changes by customers](#caller-id-changes-by-customers) |
 | Admin | `/webrtc <sip or username> [on\|off]` | Shows or changes WebRTC (browser calling) for SIP lines. See [WebRTC from the bot](#webrtc-browser-calling-from-the-bot). |
 | Admin | `/stats` | Credited totals for today, 7 days and 30 days |
 
@@ -257,7 +258,7 @@ Settings changed in Telegram are stored in the gateway's database and take prior
 - After creating the account, the bot shows the login details and a **Telegram invite link** with a **📤 Share invite** button.
 - **🔗 Telegram invite** makes the same kind of link for an existing account. You'll also find it on every 👤 Account card.
 - When the customer opens the link, their Telegram is linked to that account. Links work once and expire after 7 days, so nobody can attach themselves to someone else's account.
-- Linked customers get **👤 My account** (balance, caller IDs, latest top-ups, one-tap **Top up this account**, **Unlink**). They also get a message for every credit added to their account, including payments made on the website.
+- Linked customers get **👤 My account** (balance, caller IDs, latest top-ups, one-tap **Top up this account**, **Unlink**, and **📞 Change caller ID** when you allowed it). They also get a message for every credit added to their account, including payments made on the website.
 - **📇 Linked customers** lists who is linked, with a quick **✉️ Message** button.
 
 **📣 Send message:**
@@ -310,6 +311,25 @@ Both are off for everyone until an admin turns them on for a customer: on the ac
 - **The law.** Some countries require telling the other person that a call is recorded. Make sure your customers know when their calls are recorded.
 
 Two optional settings under `magnus` in `config.php`: `recordings_dir` (default `/var/spool/asterisk/monitor`) and `ffmpeg` (path to ffmpeg; `''` never converts; by default `/usr/bin/ffmpeg` is used if it exists).
+
+#### Caller ID changes by customers
+
+Customers cannot change their caller ID until an admin allows it for their account:
+
+- **In the bot:** the account card's **📞 Let customer change caller ID** button (it then reads **📞 Lock caller ID**), or `/cidaccess 100234 on` / `off`. It asks for confirmation, and the customer is told on Telegram.
+- **In the panel:** **📞 Allow caller ID** / **📞 Lock caller ID** on the customer in 👥 Customers. A **📞 Own caller ID** badge shows who may change it.
+
+What the customer can then do:
+
+- **In the panel:** ☎️ SIP lines shows **✏️ Change** next to the caller ID of each of their lines.
+- **In the bot:** 👤 My account → **📞 Change caller ID**. They pick the line, if they have several, and type the number.
+- The number must be 3 to 20 digits and may start with +. Spaces, brackets and dashes are removed.
+- They can change only their own lines, at most 10 times an hour.
+- Every change goes to the admins in Telegram (old number → new number) and into 🧾 Activity.
+
+Locking it keeps the current caller ID. Only allow it for customers you trust, because they can show any number.
+
+Admins can also change any customer's caller ID themselves: `/callerid <sip> <number>` in the bot, or **✏️** next to a SIP line in the panel's **👤 Details** card (this needs "update" on SIP Users).
 
 **For customers:**
 
@@ -522,7 +542,7 @@ If only one Extra slot is free, only **Dashboard & support** is added. Top up an
 | --- | --- |
 | 🏠 Home | Balance, shortcuts, and announcements from you (they can hide them). With call records on: calls and spend today / 7 days / 30 days, a 14-day chart, calls running now and the 5 latest calls |
 | 📞 Calls | Only with call records on: their call history with prices, search by number, failed calls, ▶ recordings and a CSV download of 30 days |
-| ☎️ SIP lines | Each of their SIP accounts with what a phone, softphone or PBX needs: username, password (hidden until **Show**), server, port, caller ID, codecs, and whether it is connected now. **Copy** buttons on each. Only their own lines; up to 30 password views per 10 minutes |
+| ☎️ SIP lines | Each of their SIP accounts with what a phone, softphone or PBX needs: username, password (hidden until **Show**), server, port, caller ID, codecs, and whether it is connected now. **Copy** buttons on each. **✏️ Change** next to the caller ID when you allowed it for the account. Only their own lines; up to 30 password views per 10 minutes |
 | 💬 Support | A chat with you. Replies arrive here and in Telegram if they have linked it. Up to 8 messages per 10 minutes |
 | 💳 Top up, 🔐 Telegram & security | As above |
 
@@ -531,7 +551,7 @@ If only one Extra slot is free, only **Dashboard & support** is added. Top up an
 | Tab | What it does |
 | --- | --- |
 | 📊 Dashboard | How many customers (total, active, waiting for activation, blocked, new today / this week, low balance, linked to Telegram, called this week), the total balance, the newest sign-ups waiting for activation, **🟢 who is in the panel now**, calls and profit today / 7 days / 30 days, a 14-day chart, live calls, top customers today, top countries, top-ups, and unanswered support chats. It refreshes every minute |
-| 👥 Customers | Filter (🟢 in panel now, active, pending, blocked, low balance, Telegram, new) and search by username, name, email or phone. Each customer shows their last call and last login. Buttons: **👤 Details**, **Activate**, **Block / Unblock**, **± Credit** (adds or removes balance with a note), **✉️ Message**, **📞 Calls**, **📜 Show / Hide calls**. **⬇ CSV** downloads the list as you filtered it. Below the list: **🧹 Set balances of inactive accounts to 0** |
+| 👥 Customers | Filter (🟢 in panel now, active, pending, blocked, low balance, Telegram, new) and search by username, name, email or phone. Each customer shows their last call and last login. Buttons: **👤 Details**, **Activate**, **Block / Unblock**, **± Credit** (adds or removes balance with a note), **✉️ Message**, **📞 Calls**, **📜 Show / Hide calls**, **📞 Allow / Lock caller ID**. **⬇ CSV** downloads the list as you filtered it. Below the list: **🧹 Set balances of inactive accounts to 0** |
 | 💬 Inbox | Every support chat, from the panel and from the bot, in one list. Reply here and the answer goes to the panel and to the customer's Telegram. Telegram users who have no account yet show with their Telegram name. Saved replies sit above the reply box: one click fills it in |
 | 📣 Send message | Send to one customer, all active customers, customers with a low balance, or everyone who uses the bot. The form shows how many will get it. Choose a panel announcement (1–90 days), a Telegram message, or both. Telegram messages go out in the background with a progress bar. **⚡ Saved messages** fill the text and pick who gets it in one click |
 | 📞 Calls | All calls with profit, filter by customer and number, failed calls, ▶ recordings and a CSV download |
@@ -539,7 +559,7 @@ If only one Extra slot is free, only **Dashboard & support** is added. Top up an
 
 **🟢 Who is in the panel now.** The Dashboard lists the customers who have the panel open right now, with their balance, since when, the device (for example "Safari · iPhone") and the IP address, and which admins are online. Someone counts as online while the panel is open on their screen (the page checks in every minute) until they press **Log out** or close it for 3 minutes. **🟢 In panel now** in 👥 Customers shows the same customers with all their buttons. Only a short device label is kept, never the whole browser string.
 
-**👤 Details** opens a customer card under the customer: plan, join date, last call, panel visits (or last login), Telegram, calls and profit today / 7 / 30 days, each SIP line with whether a phone is connected now (with the phone's name and IP, from MagnusBilling's registrations), the latest balance changes, and a private **🗒 Admin note** (only admins see it; saving needs "update" on Users).
+**👤 Details** opens a customer card under the customer: plan, join date, last call, panel visits (or last login), Telegram, calls and profit today / 7 / 30 days, each SIP line with whether a phone is connected now (with the phone's name and IP, from MagnusBilling's registrations) and its caller ID (**✏️** changes it; needs "update" on SIP Users), whether the customer may change their own caller ID, the latest balance changes, and a private **🗒 Admin note** (only admins see it; saving needs "update" on Users).
 
 **Call records are hidden until you turn them on.** Customers do not see their calls or call prices (no 📞 Calls tab, no call figures on Home, no CSV) until an admin turns call records on for the account: **📜 Show calls** on the customer in 👥 Customers, or **📜 Enable CDR** in the bot. It is the same switch, so it changes the panel and the bot together; **📜 Hide calls** turns it off again. Customers with Telegram are told when it is turned on. Admins always see all calls.
 

@@ -228,6 +228,9 @@ if ($isPost) {
                 $panel->leave();
                 $result = [];
                 break;
+            case 'sip_callerid':
+                $result = $panel->setCallerId($str('line'), $str('callerid'));
+                break;
             case 'alert_set':
                 $result = $panel->setAlert($str('level'));
                 break;
@@ -269,6 +272,12 @@ if ($isPost) {
                 break;
             case 'activity':
                 $result = $panel->admin()->activity($str('q'), $int('before'));
+                break;
+            case 'user_cid':
+                $result = $panel->admin()->setCallerIdAccess($int('id'), !empty($input['on']));
+                break;
+            case 'admin_sip_cid':
+                $result = $panel->admin()->sipCallerId($int('id'), $str('line'), $str('callerid'));
                 break;
             case 'user_cdr':
                 $result = $panel->admin()->setCallRecords($int('id'), !empty($input['on']));
@@ -438,7 +447,7 @@ $client['login'] = $siteLogin !== '' ? $siteLogin : $magnusPath;
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=<?= Settings::THEME_FONTS[$theme] ?>&display=swap">
-    <link rel="stylesheet" href="panel.css?v=9">
+    <link rel="stylesheet" href="panel.css?v=11">
 </head>
 <body>
 <div class="backdrop" aria-hidden="true"></div>
@@ -584,7 +593,9 @@ $client['login'] = $siteLogin !== '' ? $siteLogin : $magnusPath;
                                     <div><dt>Password</dt><dd><span class="secret" data-sip="<?= (int) $line['id'] ?>">••••••••</span><button type="button" class="mini" data-reveal="<?= (int) $line['id'] ?>">Show</button></dd></div>
                                     <div><dt>Server</dt><dd><span><?= $e($sipServer['server']) ?></span><button type="button" class="mini" data-copy="<?= $e($sipServer['server']) ?>">Copy</button></dd></div>
                                     <div><dt>Port</dt><dd><span><?= $e($sipServer['port']) ?> UDP</span></dd></div>
-                                    <?php if ($line['callerid'] !== ''): ?><div><dt>Caller ID</dt><dd><span><?= $e($line['callerid']) ?></span></dd></div><?php endif; ?>
+                                    <?php if (!empty($view['callerid'])): ?>
+                                        <div><dt>Caller ID</dt><dd><span class="cid-value"><?= $e($line['callerid'] !== '' ? $line['callerid'] : 'not set') ?></span><button type="button" class="mini" data-cid="<?= $e($line['name']) ?>" data-current="<?= $e($line['callerid']) ?>">✏️ Change</button></dd></div>
+                                    <?php elseif ($line['callerid'] !== ''): ?><div><dt>Caller ID</dt><dd><span><?= $e($line['callerid']) ?></span></dd></div><?php endif; ?>
                                     <?php if ($line['codecs'] !== ''): ?><div><dt>Codecs</dt><dd><span><?= $e($line['codecs']) ?></span></dd></div><?php endif; ?>
                                 </dl>
                                 <?php if ($line['webrtc'] && $siteLogin !== ''): ?>
@@ -974,6 +985,6 @@ $client['login'] = $siteLogin !== '' ? $siteLogin : $magnusPath;
 <script type="application/json" id="panel-config"><?= json_encode($client, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
 <script src="qrcode.js?v=1.4.4"></script>
 <script src="panel.js?v=6"></script>
-<script src="panel-app.js?v=6"></script>
+<script src="panel-app.js?v=7"></script>
 </body>
 </html>

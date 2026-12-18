@@ -2975,7 +2975,7 @@ test('panel admin: dashboard, customer list, activate/block, credit and permissi
     same(14, count($d['calls']['daily']));
     same(1.6, end($d['calls']['daily'])['cost']);
     check($d['calls']['countries'][0]['name'] === 'United Kingdom', 'countries');
-    same(['block' => true, 'credit' => true, 'users' => true, 'calls' => true, 'activity' => true], $d['can']);
+    same(['block' => true, 'credit' => true, 'users' => true, 'calls' => true, 'activity' => true, 'sip' => true], $d['can']);
 
     // Customer list with filters, search and status.
     $all = $admin->customersList('all', '', 0);
@@ -3013,12 +3013,12 @@ test('panel admin: dashboard, customer list, activate/block, credit and permissi
 
     // The admin's MagnusBilling group decides what they may change.
     $viewer = panelFor($app, $pdo, 1, 'root', true, ['user' => 'r', 'refill' => 'r', 'call' => 'r'])->admin();
-    same(['block' => false, 'credit' => false, 'users' => true, 'calls' => true, 'activity' => false], $viewer->dashboard()['can']);
+    same(['block' => false, 'credit' => false, 'users' => true, 'calls' => true, 'activity' => false, 'sip' => false], $viewer->dashboard()['can']);
     throwsUserError(function () use ($viewer) { $viewer->setStatus(7, 'blocked'); }, 'forbidden');
     throwsUserError(function () use ($viewer) { $viewer->credit(7, '5', ''); }, 'forbidden');
     same(5, $viewer->customersList('all', '', 0)['total'], 'but may look');
     $full = panelFor($app, $pdo, 1, 'root', true, ['user' => 'crud', 'refill' => 'cr'])->admin();
-    same(['block' => true, 'credit' => true, 'users' => true, 'calls' => false, 'activity' => false], $full->permissions());
+    same(['block' => true, 'credit' => true, 'users' => true, 'calls' => false, 'activity' => false, 'sip' => false], $full->permissions());
     // Reading needs read rights too: calls need "read" on CDR, the customer list "read" on Users.
     throwsUserError(function () use ($full) { $full->calls(false, '', 0, ''); }, 'forbidden');
     throwsUserError(function () use ($full) { $full->activity('', 0); }, 'forbidden');
@@ -3429,6 +3429,90 @@ test('panel: customers pick their own low-balance alert and change their passwor
         try { $alice->changePassword('guess' . $i, 'NewPass99'); } catch (\Gateway\UserError $e) { }
     }
     throwsUserError(function () use ($alice) { $alice->changePassword('NewPass88', 'NewPass99'); }, 'rate_limited');
+});
+
+test('caller ID: admins let a customer change it, in the panel and the bot; locked by default', function () {
+    [$app, $fake, $pdo] = adminApp();
+    $alice = panelFor($app, $pdo, 7, 'alice');
+    same(false, $alice->overview()['callerid'], 'locked by default');
+    throwsUserError(function () use ($alice) { $alice->setCallerId('alice', '14155550123'); }, 'not_allowed');
+    same('15550001', $fake->sips[21]['callerid']);
+
+    // An admin allows it in the panel (needs "update" on Users).
+    $viewer = panelFor($app, $pdo, 1, 'root', true, ['user' => 'r'])->admin();
+    throwsUserError(function () use ($viewer) { $viewer->setCallerIdAccess(7, true); }, 'forbidden');
+    $admin = panelFor($app, $pdo, 1, 'root', true)->admin();
+    same(true, $admin->setCallerIdAccess(7, true)['cid']);
+    same(true, $alice->overview()['callerid']);
+
+    // The customer changes it for their own lines only, and the admins are told.
+    $before = count(messagesTo($fake, '999'));
+    $r = $alice->setCallerId('21', '+1 (415) 555-0123');
+    same(['alice', '+14155550123'], [$r['name'], $r['callerid']]);
+    same('+14155550123', $fake->sips[21]['callerid']);
+    $told = messagesTo($fake, '999');
+    same($before + 1, count($told));
+    check(strpos(end($told)['text'], 'Customer <code>alice</code> changed the caller ID of SIP <code>alice</code> in the panel: <code>15550001</code> → <code>+14155550123</code>') !== false, 'admins told');
+    same('Customer changed caller ID', $admin->activity('', 0)['entries'][0]['action'], 'in the activity list');
+    same('alice2', $alice->setCallerId('alice2', '442071234567')['name'], 'by line name too');
+    throwsUserError(function () use ($alice) { $alice->setCallerId('100234', '14155550123'); }, 'not_found'); // someone else's line
+    throwsUserError(function () use ($alice) { $alice->setCallerId('alice', 'abc'); }, 'invalid_callerid');
+    throwsUserError(function () use ($alice) { $alice->setCallerId('alice', '+14155550123'); }, 'same_callerid');
+    same('100234', $fake->sips[23]['callerid'], 'other accounts untouched');
+
+    // Admins can change a customer's caller ID from the customer card (needs "update" on SIP Users).
+    same('15559990000', $admin->sipCallerId(7, 'alice', '15559990000')['callerid']);
+    throwsUserError(function () use ($admin) { $admin->sipCallerId(7, '100234', '15559990000'); }, 'not_found');
+    $noSip = panelFor($app, $pdo, 1, 'root', true, ['user' => 'crud'])->admin();
+    throwsUserError(function () use ($noSip) { $noSip->sipCallerId(7, 'alice', '15559990001'); }, 'forbidden');
+
+    // Locked again: no more changes.
+    same(false, $admin->setCallerIdAccess(7, false)['cid']);
+    throwsUserError(function () use ($alice) { $alice->setCallerId('alice', '14155550199'); }, 'not_allowed');
+});
+
+test('caller ID in the bot: admin button and /cidaccess, customers change it under My account', function () {
+    [$app, $fake] = makeApp();
+    linkChat($app, $fake, 555, 'alice');
+
+    // Account card shows the switch; the customer has no button yet.
+    $card = tgSay($app, $fake, 999, '/account alice');
+    check(strpos($card['text'], 'Customer may change caller ID: no') !== false, 'state on the card');
+    same('adm:ucid:alice', findButton($card, 'Let customer change caller ID'));
+    $mine = tgSay($app, $fake, 555, '👤 My account', 'alice_tg');
+    check(strpos(json_encode($mine['reply_markup']), 'mycid') === false, 'no button while locked');
+    tgTap($app, $fake, 555, 'mycid', 'alice_tg');
+    $last = messagesTo($fake, '555');
+    check(strpos(end($last)['text'], 'not turned on for your account') !== false, 'refused while locked');
+
+    // The admin allows it: confirm first, the customer is told.
+    $confirm = tgTap($app, $fake, 999, 'adm:ucid:alice');
+    check(strpos($confirm['text'], 'change the caller ID of their SIP lines?') !== false, 'asks first');
+    tgTap($app, $fake, 999, findButton($confirm, 'Confirm'));
+    same(true, $app->customers()->callerIdAccess('alice'));
+    $told = messagesTo($fake, '555');
+    check(strpos(end($told)['text'], 'You can now change your caller ID') !== false, 'customer told');
+    same('mycid', end($told)['reply_markup']['inline_keyboard'][0][0]['callback_data']);
+
+    // Two lines: pick one, type the number.
+    $pick = tgTap($app, $fake, 555, 'mycid', 'alice_tg');
+    same(['mycid:alice', 'mycid:alice2'], array_map(function ($row) { return $row[0]['callback_data']; }, $pick['reply_markup']['inline_keyboard']));
+    $ask = tgTap($app, $fake, 555, 'mycid:alice2', 'alice_tg');
+    check(strpos($ask['text'], 'Send the new number') !== false, 'asks for the number');
+    $bad = tgSay($app, $fake, 555, 'hello', 'alice_tg');
+    check(strpos($bad['text'], 'Caller ID must be 3 to 20 digits') !== false, 'bad number: try again');
+    $done = tgSay($app, $fake, 555, '+44 20 7123 4567', 'alice_tg');
+    check(strpos($done['text'], 'is now <code>+442071234567</code>') !== false, 'changed');
+    same('+442071234567', $fake->sips[22]['callerid']);
+    $admins = messagesTo($fake, '999');
+    check(strpos(end($admins)['text'], 'changed the caller ID of SIP <code>alice2</code> in the bot') !== false, 'admins told');
+
+    // /cidaccess turns it off again.
+    $confirm = tgSay($app, $fake, 999, '/cidaccess alice off');
+    tgTap($app, $fake, 999, findButton($confirm, 'Confirm'));
+    same(false, $app->customers()->callerIdAccess('alice'));
+    $already = tgSay($app, $fake, 999, '/cidaccess alice off');
+    check(strpos($already['text'], 'cannot change their caller ID') !== false, 'already off');
 });
 
 test('web: pages may only run this site\'s scripts and be framed by this site', function () {

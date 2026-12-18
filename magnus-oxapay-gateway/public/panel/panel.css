@@ -564,3 +564,8 @@ legend { font-weight: 700; font-size: 14px; padding: 0 6px; }
 .lowbal p { margin: 0; }
 #alert-levels { flex-wrap: wrap; margin-top: 4px; }
 .pw-form { display: grid; gap: 12px; max-width: 420px; margin-top: 8px; }
+.inline-edit { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.inline-edit input { width: 160px; max-width: 100%; padding: 6px 10px; font: inherit; border-radius: 8px; border: 1px solid var(--field-border); background: var(--field); color: var(--text); }
+.cid .link { margin-left: 4px; }
+.kv dd .cid-value { white-space: nowrap; }
+.kv dd:has([data-cid]), .kv dd:has(.inline-edit) { flex-wrap: wrap; }

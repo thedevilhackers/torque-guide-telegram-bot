@@ -54,6 +54,7 @@ final class BotProfile
         'webrtc' => ['Browser calling (WebRTC): /webrtc sip on|off', false],
         'recording' => ['Call recording: /recording username on|off', false],
         'cdr' => ['Call records in their bot: /cdr username on|off', false],
+        'cidaccess' => ['Let a customer change their caller ID: /cidaccess username on|off', false],
         'retry' => ['Re-check and credit an order: /retry id', false],
         'markpaid' => ['Credit an order by hand: /markpaid id', false],
         'report' => ['Send the daily report now', false],

@@ -502,6 +502,58 @@
         every(20, function () { customerChat.load(true).catch(function () {}); });
     }
 
+    /**
+     * Turns a value into a small inline form: an input with Save and Cancel. save(value) returns a promise of the
+     * new text to show; the form closes when it resolves.
+     */
+    function inlineEdit(holder, current, placeholder, save, onDone) {
+        var input = el('input', { value: current, placeholder: placeholder, inputmode: 'tel', maxlength: '24', 'aria-label': placeholder });
+        var ok = el('button', { type: 'submit', class: 'mini go', text: 'Save' });
+        var cancel = el('button', { type: 'button', class: 'mini', text: 'Cancel' });
+        var form = el('form', { class: 'inline-edit' }, [input, ok, cancel]);
+        var old = Array.prototype.slice.call(holder.childNodes);
+        clear(holder).appendChild(form);
+        input.focus();
+        input.select();
+        var restore = function () {
+            clear(holder);
+            old.forEach(function (n) { holder.appendChild(n); });
+        };
+        cancel.addEventListener('click', restore);
+        form.addEventListener('submit', function (ev) {
+            ev.preventDefault();
+            busy(ok, true, 'Saving…');
+            save(input.value.trim()).then(function (text) {
+                restore();
+                if (onDone) onDone(text);
+            }).catch(function (err) {
+                busy(ok, false);
+                if (onDone) onDone(null, err);
+            });
+        });
+    }
+
+    // ------------------------------------------------------- SIP lines: caller ID
+
+    if (cfg.tab === 'sip') {
+        document.addEventListener('click', function (ev) {
+            var button = ev.target.closest('[data-cid]');
+            if (!button) return;
+            var line = button.getAttribute('data-cid');
+            var holder = button.parentNode;
+            inlineEdit(holder, button.getAttribute('data-current') || '', 'e.g. 14155550123', function (value) {
+                return post('sip_callerid', { line: line, callerid: value }).then(function (r) {
+                    return r;
+                });
+            }, function (r, err) {
+                if (err) { say($('sip-msg'), err.message, 'err'); return; }
+                holder.querySelector('.cid-value').textContent = r.callerid;
+                holder.querySelector('[data-cid]').setAttribute('data-current', r.callerid);
+                say($('sip-msg'), 'Caller ID of ' + r.name + ' is now ' + r.callerid + '. Calls you make from now on show it.', 'ok');
+            });
+        });
+    }
+
     // ------------------------------------------------------ security: alert level
 
     var alertLevels = $('alert-levels');
@@ -788,7 +840,8 @@
                     ['Joined', d.customer.created ? callTime(d.customer.created) : '–'],
                     ['Last call', d.customer.last_call ? callTime(d.customer.last_call) : 'none'],
                     ['Panel', d.panel ? (d.panel.online ? '🟢 open now · ' : 'last seen ' + ago(d.panel.last_seen) + ' · ') + (d.panel.device || '') + (d.panel.ip ? ' · ' + d.panel.ip : '') : (d.customer.last_login ? 'last login ' + callTime(d.customer.last_login) : 'never opened')],
-                    ['Telegram', d.customer.telegram ? plural(d.customer.telegram, 'chat') + ' connected' : 'not connected']
+                    ['Telegram', d.customer.telegram ? plural(d.customer.telegram, 'chat') + ' connected' : 'not connected'],
+                    ['Own caller ID', d.customer.cid ? 'customer may change it' : 'locked']
                 ];
                 box.appendChild(el('dl', { class: 'facts' }, facts.map(function (f) { return el('div', {}, [el('dt', { text: f[0] }), el('dd', { text: f[1] })]); })));
                 if (d.calls) {
@@ -799,9 +852,24 @@
                 var lines = el('div', { class: 'c-col' }, [el('h3', { text: '☎️ SIP lines' })]);
                 if (!d.lines.length) lines.appendChild(el('p', { class: 'muted small', text: 'No SIP lines.' }));
                 d.lines.forEach(function (l) {
+                    var cid = el('span', { class: 'cid' }, [' · caller ID ', el('b', { class: 'cid-value', text: l.callerid || 'not set' })]);
+                    if (d.can.sip) {
+                        var edit = el('button', { type: 'button', class: 'link small', text: '✏️', title: 'Change the caller ID of ' + l.name, 'aria-label': 'Change the caller ID of ' + l.name });
+                        edit.addEventListener('click', function () {
+                            inlineEdit(cid, l.callerid, 'e.g. 14155550123', function (value) {
+                                return post('admin_sip_cid', { id: c.id, line: l.name, callerid: value });
+                            }, function (r, err) {
+                                if (err) { say($('users-msg'), err.message, 'err'); return; }
+                                l.callerid = r.callerid;
+                                cid.querySelector('.cid-value').textContent = r.callerid;
+                                say($('users-msg'), 'Caller ID of ' + r.name + ' is now ' + r.callerid + '.', 'ok');
+                            });
+                        });
+                        cid.appendChild(edit);
+                    }
                     lines.appendChild(el('p', { class: 'small' }, [
                         el('span', { class: 'dot ' + (l.online ? 'on' : 'off'), title: l.online ? 'Phone connected' : 'No phone connected' }), ' ',
-                        el('b', { text: l.name }), l.callerid ? ' · caller ID ' + l.callerid : '',
+                        el('b', { text: l.name }), cid,
                         l.online ? el('small', { class: 'muted', text: ' · ' + [l.phone, l.ip].filter(Boolean).join(' · ') }) : el('small', { class: 'muted', text: ' · offline' })
                     ]));
                 });
@@ -852,7 +920,8 @@
                         c.online ? el('span', { class: 'dot on', title: 'In the panel now' }) : null,
                         el('b', { text: c.username }), ' ', statusBadge(c.status),
                         c.telegram ? el('span', { class: 'badge tg', title: 'Telegram connected', text: '✈ Telegram' }) : null,
-                        c.cdr ? el('span', { class: 'badge cdr', title: 'This customer sees their calls and call prices', text: '📜 Call records' }) : null
+                        c.cdr ? el('span', { class: 'badge cdr', title: 'This customer sees their calls and call prices', text: '📜 Call records' }) : null,
+                        c.cid ? el('span', { class: 'badge cdr', title: 'This customer may change the caller ID of their SIP lines', text: '📞 Own caller ID' }) : null
                     ]),
                     el('small', { class: 'muted', text: details })
                 ]));
@@ -904,6 +973,23 @@
                         });
                     });
                     actions.appendChild(rb);
+                    var ib = el('button', { type: 'button', class: 'mini', text: c.cid ? '📞 Lock caller ID' : '📞 Allow caller ID',
+                        title: c.cid ? 'The customer may no longer change the caller ID of their SIP lines' : 'Let the customer change the caller ID of their SIP lines (panel and bot)' });
+                    ib.addEventListener('click', function () {
+                        var on = !c.cid;
+                        if (!confirmText(on
+                            ? 'Let ' + c.username + ' change the caller ID of their SIP lines?\nIn the panel (☎️ SIP lines) and in the bot. You get a Telegram message for every change.'
+                            : 'Lock the caller ID of ' + c.username + '?\nThey can no longer change it; the current caller ID stays.')) return;
+                        busy(ib, true, 'Saving…');
+                        post('user_cid', { id: c.id, on: on }).then(function (after) {
+                            paint(after);
+                            say($('users-msg'), after.username + (after.cid ? ' can now change their caller ID.' : '\u2019s caller ID is locked.'), 'ok');
+                        }).catch(function (err) {
+                            busy(ib, false);
+                            say($('users-msg'), err.message, 'err');
+                        });
+                    });
+                    actions.appendChild(ib);
                 }
                 actions.appendChild(link('?tab=inbox&thread=' + encodeURIComponent(c.username.toLowerCase()), '✉️ Message', 'mini'));
                 if (can.calls) actions.appendChild(link('?tab=calls&user=' + encodeURIComponent(c.username), '📞 Calls', 'mini'));

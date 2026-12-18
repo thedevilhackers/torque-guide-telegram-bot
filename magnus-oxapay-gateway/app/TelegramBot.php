@@ -12,6 +12,7 @@ namespace Gateway;
  *            ?start=l_<token> (link an account) and ?start=a_<token> (activate a new account from the website's sign-up)
  * Admin:     /recent  /find <username>  /order <id>  /retry <id>  /balance <username>  /stats
  *            /sip <sip|username>  /callerid <sip> <number>  /webrtc <sip> [on|off]  /recording|/cdr <username> [on|off]
+ *            /cidaccess <username> [on|off]  (customer may change their own caller ID)
  *            /addcredit <username> <amount> [note]
  *            /removecredit <username> <amount> [note]  /markpaid <order>
  * Admins also get a "🛠 Admin panel" button that does all of the above with buttons and guided questions.
@@ -138,6 +139,13 @@ final class TelegramBot
             if ($session['state'] === 'bank_receipt') {
                 $this->bankReceipt($chatId, $session['data'], $message);
                 return;
+            }
+            if ($session['state'] === 'cust_cid') {
+                if (!in_array($text, [self::MENU_TOPUP, self::MENU_ORDERS, self::MENU_ACCOUNT, self::MENU_HELP, self::MENU_ADMIN, self::MENU_SUPPORT], true)) {
+                    $this->callerIdTyped($chatId, $session['data'], $text);
+                    return;
+                }
+                $this->clearSession($chatId);
             }
             if ($session['state'] === 'cust_pw') {
                 if (!in_array($text, [self::MENU_TOPUP, self::MENU_ORDERS, self::MENU_ACCOUNT, self::MENU_HELP, self::MENU_ADMIN, self::MENU_SUPPORT], true)) {
@@ -304,6 +312,11 @@ final class TelegramBot
                 case '/callerid':
                     $this->askCallerIdChange($chatId, (string) ($args[0] ?? ''), implode('', array_slice($args, 1)));
                     return;
+                case '/cidaccess':
+                    $mode = strtolower((string) ($args[1] ?? ''));
+                    $modes = ['on' => true, 'enable' => true, 'yes' => true, 'allow' => true, 'off' => false, 'disable' => false, 'no' => false, 'lock' => false];
+                    $this->askCallerIdAccess($chatId, (string) ($args[0] ?? ''), $modes[$mode] ?? null);
+                    return;
                 case '/recording':
                 case '/cdr':
                     $mode = strtolower((string) ($args[1] ?? ''));
@@ -462,6 +475,10 @@ final class TelegramBot
             $this->buyBundle($chatId, (int) substr($data, 4));
             return;
         }
+        if ($data === 'mycid' || strpos($data, 'mycid:') === 0) {
+            $this->onCallerIdButton($chatId, $data === 'mycid' ? '' : substr($data, 6));
+            return;
+        }
         if ($data === 'pw' || strpos($data, 'pw:') === 0) {
             $this->onPasswordButton($chatId, $data);
             return;
@@ -500,7 +517,7 @@ final class TelegramBot
             $this->say($chatId, 'Your Telegram is no longer linked to an account. Ask us for a new invite link to link it again.');
         } elseif ($data === 'cancel') {
             $state = $this->getSession($chatId)['state'];
-            $wasConfirm = $state === 'confirm' || $state === 'cust_pw' || strpos($state, 'adm_') === 0;
+            $wasConfirm = $state === 'confirm' || $state === 'cust_pw' || $state === 'cust_cid' || strpos($state, 'adm_') === 0;
             $this->clearSession($chatId);
             $this->say($chatId, $wasConfirm ? 'Cancelled. Nothing was changed.' : 'Cancelled. Send /topup to start again.');
         } elseif (strpos($data, 'amt:') === 0) {
@@ -682,6 +699,7 @@ final class TelegramBot
             $lines[] = '/sip &lt;sip or username&gt; · /callerid &lt;sip&gt; &lt;number&gt;';
             $lines[] = '/webrtc &lt;sip&gt; on|off: browser calling (Webphone)';
             $lines[] = '/recording &lt;username&gt; on|off · /cdr &lt;username&gt; on|off: call recording, call records in their bot';
+            $lines[] = '/cidaccess &lt;username&gt; on|off: let the customer change their own caller ID';
         }
 
         $linked = $this->app->customers()->linkedUsername($chatId);
@@ -842,6 +860,8 @@ final class TelegramBot
             $lines[] = '🎙 Recording: ' . self::recordingText($recording);
         }
         $lines[] = '📜 Call records in bot: ' . ($cdr ? '<b>on</b>' : 'off');
+        $cidAccess = $this->app->customers()->callerIdAccess($name);
+        $lines[] = '📞 Customer may change caller ID: ' . ($cidAccess ? '<b>yes</b>' : 'no');
         $orders = $payments->ordersForUsername($name, 3);
         if ($orders !== []) {
             $lines[] = '';
@@ -878,6 +898,7 @@ final class TelegramBot
                 ['text' => '🔑 SIP password', 'callback_data' => 'adm:sippw:' . $name],
             ];
             $keyboard[] = self::recordingButtons($name, $recording, $cdr);
+            $keyboard[] = [self::callerIdAccessButton($name, $cidAccess)];
             $keyboard[] = [['text' => '📦 Change plan', 'callback_data' => 'adm:plan:' . $name], ['text' => '📞 Calls', 'callback_data' => 'adm:calls:' . $name]];
             $keyboard[] = [['text' => '🔍 All orders', 'callback_data' => 'adm:findu:' . $name], ['text' => '« Admin panel', 'callback_data' => 'adm:panel']];
         }
@@ -1817,6 +1838,9 @@ Top-ups, payments and balance alerts then come to you here.", [
         }
         $keyboard[] = [['text' => '📞 My calls', 'callback_data' => 'calls'], ['text' => '🆘 Support', 'callback_data' => 'sup']];
         $keyboard[] = [['text' => '🔑 Panel password', 'callback_data' => 'pw']];
+        if ($this->app->customers()->callerIdAccess((string) $user['username'])) {
+            $keyboard[] = [['text' => '📞 Change caller ID', 'callback_data' => 'mycid']];
+        }
         if ($this->bundlesForSale() !== []) {
             $keyboard[] = [['text' => '📦 Minute bundles', 'callback_data' => 'bundles']];
         }

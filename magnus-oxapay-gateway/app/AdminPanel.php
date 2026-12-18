@@ -80,7 +80,7 @@ final class AdminPanel
         }
     }
 
-    /** @return array{block:bool, credit:bool, users:bool, calls:bool, activity:bool} what the page may offer */
+    /** @return array{block:bool, credit:bool, users:bool, calls:bool, activity:bool, sip:bool} what the page may offer */
     public function permissions(): array
     {
         return [
@@ -89,6 +89,7 @@ final class AdminPanel
             'users' => $this->can('user', 'r'),
             'calls' => $this->can('call', 'r'),
             'activity' => $this->can('logusers', 'r'),
+            'sip' => $this->can('sip', 'u'),
         ];
     }
 
@@ -662,6 +663,57 @@ final class AdminPanel
         ];
     }
 
+    /**
+     * Lets a customer change the caller ID of their own SIP lines (panel and bot), or locks it again.
+     *
+     * @return array<string,mixed> the customer after the change
+     */
+    public function setCallerIdAccess(int $id, bool $on): array
+    {
+        $this->need('user', 'u', 'change customer accounts');
+        $customer = $this->customer($id);
+        $customers = $this->app->customers();
+        $customers->setCallerIdAccess((string) $customer['username'], $on, 'panel:' . $this->admin);
+        if ($on && $this->app->telegramEnabled()) {
+            foreach ($customers->chatsForUsername((string) $customer['username']) as $chat) {
+                try {
+                    $this->app->bot()->sendTo($chat, '📞 <b>You can now change your caller ID</b> for account <code>' . Web::e((string) $customer['username'])
+                        . "</code>.\nIn the customer panel open ☎️ SIP lines, or here tap 👤 My account → 📞 Change caller ID.");
+                } catch (\Throwable $e) {
+                }
+            }
+        }
+
+        return $this->customer($id);
+    }
+
+    /**
+     * An admin changes the caller ID of one of a customer's SIP lines from the customer card.
+     *
+     * @return array{name:string, callerid:string, slow:bool}
+     */
+    public function sipCallerId(int $id, string $line, string $callerId): array
+    {
+        $this->need('sip', 'u', 'change SIP accounts');
+        $customer = $this->customer($id);
+        if (!$this->app->db()->rateLimit('panel_cid_admin:' . strtolower($this->admin), 60, 600)) {
+            throw new UserError('rate_limited', 'Too many changes. Please wait a few minutes.', 429);
+        }
+        $sip = null;
+        foreach ($this->app->magnus()->sipAccountsForUser($id) as $row) {
+            if (strcasecmp((string) ($row['name'] ?? ''), $line) === 0) {
+                $sip = $row;
+                break;
+            }
+        }
+        if ($sip === null || $line === '') {
+            throw new UserError('not_found', 'That SIP line is not on ' . $customer['username'] . '\'s account.', 404);
+        }
+        $result = $this->app->adminTools()->setCallerId($sip, $callerId, $this->admin);
+
+        return ['name' => (string) $result['sip']['name'], 'callerid' => (string) ($result['sip']['callerid'] ?? ''), 'slow' => $result['slow']];
+    }
+
     /** @return array{text:string, by:string, at:int}|null */
     private function note(string $username): ?array
     {
@@ -1110,6 +1162,7 @@ final class AdminPanel
             'last_call' => $date($row['lastuse'] ?? ''),
             'telegram' => $this->linked[strtolower($username)] ?? 0,
             'cdr' => $this->app->customers()->cdrAccess($username),
+            'cid' => $this->app->customers()->callerIdAccess($username),
             'last_login' => $this->logins[(int) $row['id']] ?? '',
             'online' => !empty($seen['online']),
             'seen' => (int) ($seen['last_seen'] ?? 0),

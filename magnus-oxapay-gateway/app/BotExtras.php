@@ -579,6 +579,9 @@ trait BotExtras
             case 'ucdr':
                 $this->askCdrAccess($chatId, $arg, null);
                 return true;
+            case 'ucid':
+                $this->askCallerIdAccess($chatId, $arg, null);
+                return true;
             case 'recdl':
                 try {
                     $call = $this->app->callLog()->answered((int) $arg);
@@ -1162,6 +1165,24 @@ trait BotExtras
                 $this->notifyOtherAdmins($chatId, '🎙 ' . self::e($this->actor) . ' turned call recording ' . ($on ? 'on' : 'off') . ' for <code>' . self::e($name) . '</code>');
                 return true;
 
+            case 'cid_access':
+                $name = (string) $action['username'];
+                $on = (bool) $action['on'];
+                $customers = $this->app->customers();
+                $customers->setCallerIdAccess($name, $on, $this->actor);
+                $told = $on ? $this->tellCustomer($name, '📞 <b>You can now change your caller ID</b> for account <code>' . self::e($name) . "</code>.\n"
+                    . 'Tap the button below, or in the customer panel open ☎️ SIP lines.',
+                    ['reply_markup' => ['inline_keyboard' => [[['text' => '📞 Change caller ID', 'callback_data' => 'mycid']]]]]) : 0;
+                $lines = [$on
+                    ? '✅ <code>' . self::e($name) . '</code> can now change the caller ID of their SIP lines, in the panel and here in the bot. You get a message for every change.'
+                    : '✅ The caller ID of <code>' . self::e($name) . '</code> is locked. The current caller ID stays.'];
+                if ($told > 0) {
+                    $lines[] = 'The customer was told on Telegram.';
+                }
+                $this->say($chatId, implode("\n", $lines), strlen($name) <= 50 ? ['reply_markup' => ['inline_keyboard' => [[self::callerIdAccessButton($name, $on)]]]] : []);
+                $this->notifyOtherAdmins($chatId, '📞 ' . self::e($this->actor) . ' ' . ($on ? 'allowed' : 'locked') . ' caller ID changes for <code>' . self::e($name) . '</code>');
+                return true;
+
             case 'cdr_access':
                 $name = (string) $action['username'];
                 $on = (bool) $action['on'];
@@ -1482,6 +1503,115 @@ trait BotExtras
             : '📜 Hide the detailed call records from <code>' . self::e($name) . "</code>?\n"
                 . 'They keep the short list of their latest calls, without recordings.';
         $this->askConfirm($chatId, $text, ['type' => 'cdr_access', 'username' => $name, 'on' => $on]);
+    }
+
+    /** "📞 Allow caller ID change" or "📞 Lock caller ID" for the account card. */
+    private static function callerIdAccessButton(string $username, bool $on): array
+    {
+        return ['text' => $on ? '📞 Lock caller ID (customer may change it now)' : '📞 Let customer change caller ID', 'callback_data' => 'adm:ucid:' . $username];
+    }
+
+    /**
+     * Asks to let a customer change the caller ID of their own SIP lines, or to lock it again. $on null switches it.
+     */
+    private function askCallerIdAccess(string $chatId, string $username, ?bool $on): void
+    {
+        $payments = $this->payments();
+        $user = trim($username) === '' ? null : $payments->lookupUser($payments->normalizeUsername($username));
+        if ($user === null) {
+            $this->say($chatId, trim($username) === '' ? 'Usage: <code>/cidaccess 100234 on</code> or <code>off</code>'
+                : 'No account found with username <code>' . self::e($username) . '</code>.');
+            return;
+        }
+        $name = (string) $user['username'];
+        $current = $this->app->customers()->callerIdAccess($name);
+        $on = $on ?? !$current;
+        if ($on === $current) {
+            $this->say($chatId, '📞 <code>' . self::e($name) . '</code> ' . ($on ? 'can already change' : 'cannot change') . ' their caller ID.',
+                strlen($name) <= 50 ? ['reply_markup' => ['inline_keyboard' => [[self::callerIdAccessButton($name, $on)]]]] : []);
+            return;
+        }
+        $text = $on
+            ? '📞 Let <code>' . self::e($name) . "</code> change the caller ID of their SIP lines?\n"
+                . 'They can do it in the customer panel (☎️ SIP lines) and here in the bot (👤 My account), up to 10 times an hour. '
+                . 'You get a message for every change. Only allow it for customers you trust: they can show any number.'
+            : '📞 Lock the caller ID of <code>' . self::e($name) . "</code>?\nThey can no longer change it. The current caller ID stays.";
+        $this->askConfirm($chatId, $text, ['type' => 'cid_access', 'username' => $name, 'on' => $on]);
+    }
+
+    /**
+     * 👤 My account → 📞 Change caller ID: pick the SIP line (when there are several), then type the number.
+     */
+    private function onCallerIdButton(string $chatId, string $line): void
+    {
+        $username = $this->app->customers()->linkedUsername($chatId);
+        $user = $username !== null ? $this->payments()->lookupUser($username) : null;
+        if ($user === null) {
+            $this->say($chatId, 'Your Telegram is not linked to an account yet. Ask us for an invite link.');
+            return;
+        }
+        if (!$this->app->customers()->callerIdAccess((string) $user['username'])) {
+            $this->say($chatId, '📞 Changing the caller ID is not turned on for your account. Ask support if you need it.',
+                ['reply_markup' => ['inline_keyboard' => [[['text' => '🆘 Support', 'callback_data' => 'sup']]]]]);
+            return;
+        }
+        try {
+            $sips = $this->app->magnus()->sipAccountsForUser((int) $user['id']);
+        } catch (\Throwable $e) {
+            $this->say($chatId, 'Your SIP lines could not be loaded right now. Please try again in a minute.');
+            return;
+        }
+        if ($sips === []) {
+            $this->say($chatId, 'Your account has no SIP line yet. Tap Support and we will set one up.');
+            return;
+        }
+        $sip = null;
+        if ($line === '' && count($sips) === 1) {
+            $sip = $sips[0];
+        }
+        foreach ($sips as $row) {
+            if ($line !== '' && strcasecmp((string) $row['name'], $line) === 0) {
+                $sip = $row;
+            }
+        }
+        if ($sip === null) {
+            $keyboard = [];
+            foreach (array_slice($sips, 0, 10) as $row) {
+                if (strlen((string) $row['name']) <= 56) {
+                    $keyboard[] = [['text' => '📞 ' . $row['name'] . ' · ' . ((string) ($row['callerid'] ?? '') !== '' ? $row['callerid'] : 'not set'), 'callback_data' => 'mycid:' . $row['name']]];
+                }
+            }
+            $this->say($chatId, '📞 Which SIP line?', ['reply_markup' => ['inline_keyboard' => $keyboard]]);
+            return;
+        }
+        $this->setSession($chatId, 'cust_cid', ['username' => (string) $user['username'], 'line' => (string) $sip['name']]);
+        $this->say($chatId, '📞 Caller ID of SIP <code>' . self::e((string) $sip['name']) . '</code> is now <code>'
+            . self::e((string) ($sip['callerid'] ?? '') !== '' ? (string) $sip['callerid'] : 'not set') . "</code>.\n"
+            . 'Send the new number with country code, for example <code>14155550123</code>.', $this->cancelKeyboard());
+    }
+
+    /** The number the customer typed after 📞 Change caller ID. */
+    private function callerIdTyped(string $chatId, array $data, string $text): void
+    {
+        $username = $this->app->customers()->linkedUsername($chatId);
+        $user = $username !== null ? $this->payments()->lookupUser($username) : null;
+        if ($user === null || strcasecmp((string) $user['username'], (string) ($data['username'] ?? '')) !== 0) {
+            $this->clearSession($chatId);
+            return;
+        }
+        try {
+            $result = $this->app->adminTools()->customerSetCallerId($user, (string) ($data['line'] ?? ''), $text, 'bot');
+        } catch (UserError $e) {
+            if (in_array($e->errorCode, ['invalid_callerid', 'same_callerid'], true)) {
+                $this->say($chatId, '❌ ' . self::e($e->getMessage()) . ' Send another number, or tap Cancel.', $this->cancelKeyboard());
+                return;
+            }
+            $this->clearSession($chatId);
+            throw $e;
+        }
+        $this->clearSession($chatId);
+        $this->say($chatId, '✅ Caller ID of SIP <code>' . self::e((string) $result['sip']['name']) . '</code> is now <code>'
+            . self::e((string) ($result['sip']['callerid'] ?? '')) . '</code>. Calls you make from now on show it.');
     }
 
     /**

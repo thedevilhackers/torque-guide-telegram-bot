@@ -59,7 +59,7 @@ final class AdminTools
      * @param array<string,mixed> $sip
      * @return array{sip:array<string,mixed>, slow:bool} the SIP account after the change
      */
-    public function setCallerId(array $sip, string $callerId, string $actor): array
+    public function setCallerId(array $sip, string $callerId, string $actor, string $logMessage = 'Admin changed caller ID'): array
     {
         $callerId = $this->normalizeCallerId($callerId);
         $magnus = $this->app->magnus();
@@ -85,11 +85,59 @@ final class AdminTools
         } catch (\Throwable $e) {
             $updated = array_merge($sip, ['callerid' => $callerId]);
         }
-        $this->app->log('info', 'Admin changed caller ID', [
+        $this->app->log('info', $logMessage, [
             'sip' => $sip['name'], 'old' => $sip['callerid'] ?? null, 'new' => $callerId, 'admin' => $actor, 'slow_reply' => $slow,
         ]);
 
         return ['sip' => $updated, 'slow' => $slow];
+    }
+
+    /**
+     * A customer changes the caller ID of one of their own SIP lines (panel or bot). Only when an admin allowed it
+     * for the account; at most 10 changes an hour; the admins are told in Telegram.
+     *
+     * @param array<string,mixed> $user MagnusBilling user (id, username)
+     * @param string $line the SIP line's id or name
+     * @param string $via  "panel" or "bot"
+     * @return array{sip:array<string,mixed>, old:string, slow:bool}
+     */
+    public function customerSetCallerId(array $user, string $line, string $callerId, string $via): array
+    {
+        $username = (string) $user['username'];
+        if (!$this->app->customers()->callerIdAccess($username)) {
+            throw new UserError('not_allowed', 'Changing the caller ID is not turned on for your account. Ask support if you need it.', 403);
+        }
+        $callerId = $this->normalizeCallerId($callerId);
+        $sip = null;
+        foreach ($this->app->magnus()->sipAccountsForUser((int) $user['id']) as $row) {
+            if ((string) ($row['id'] ?? '') === $line || strcasecmp((string) ($row['name'] ?? ''), $line) === 0) {
+                $sip = $row;
+                break;
+            }
+        }
+        if ($sip === null || $line === '') {
+            throw new UserError('not_found', 'That SIP line is not on your account.', 404);
+        }
+        $old = (string) ($sip['callerid'] ?? '');
+        if ($old === $callerId) {
+            throw new UserError('same_callerid', 'That is already the caller ID of ' . $sip['name'] . '.');
+        }
+        if (!$this->app->db()->rateLimit('cid_change:' . strtolower($username), 10, 3600)) {
+            throw new UserError('rate_limited', 'You changed the caller ID several times. Please wait an hour and try again.', 429);
+        }
+        $result = $this->setCallerId($sip, $callerId, 'customer (' . $via . ')', 'Customer changed caller ID');
+        if ($this->app->telegramEnabled()) {
+            $html = '📞 Customer <code>' . Web::e($username) . '</code> changed the caller ID of SIP <code>' . Web::e((string) $sip['name'])
+                . '</code> in the ' . ($via === 'bot' ? 'bot' : 'panel') . ': <code>' . Web::e($old !== '' ? $old : '-') . '</code> → <code>' . Web::e($callerId) . '</code>';
+            foreach ((array) $this->app->config['telegram']['admin_chat_ids'] as $chat) {
+                try {
+                    $this->app->bot()->sendTo((string) $chat, $html);
+                } catch (\Throwable $e) {
+                }
+            }
+        }
+
+        return ['sip' => $result['sip'], 'old' => $old, 'slow' => $result['slow']];
     }
 
     /** Codecs a browser can use with MagnusBilling's Webphone ("all" includes them). */
