@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Installs the Unity Carrier website (home, login, sign-up and webphone pages) into the Apache web root.
-# It only adds or replaces: index.html, login/, signup/, webphone/ and uc-assets/.
+# Installs the Unity Carrier website (home, solution pages, login, sign-up and webphone pages) into the Apache web root.
+# It only adds or replaces: index.html, login/, signup/, webphone/, uc-assets/, the solution pages (sip-trunking/,
+# call-center-voip/, crypto-voip/) and the files search engines read (robots.txt, sitemap.xml, icons).
 # It never touches MagnusBilling (mbilling/ or panel/), the payment gateway (pay/) or the terms site.
 #
 #   bash install.sh --domain www.unitycarrier.com
@@ -19,7 +20,8 @@ PANEL=""
 YES=0
 UNDO=""
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ITEMS=(index.html login signup webphone uc-assets)
+ITEMS=(index.html login signup webphone uc-assets sip-trunking call-center-voip crypto-voip
+  robots.txt sitemap.xml favicon.ico favicon.svg apple-touch-icon.png site.webmanifest)
 
 say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 ok()   { printf '\033[1;32m OK\033[0m %s\n' "$*"; }
@@ -127,6 +129,11 @@ trap 'rm -rf "$stage"' EXIT
 cp -R "${ITEMS[@]/#/$SRC/}" "$stage/"
 # Settings for this server.
 sed -i "s#panelPath: \"[^\"]*\"#panelPath: \"$PANEL\"#" "$stage/uc-assets/config.js"
+# Search engines get this server's own address in canonical links, the sitemap and robots.txt.
+if [ "$DOMAIN" != "www.unitycarrier.com" ]; then
+  find "$stage" -type f \( -name '*.html' -o -name 'sitemap.xml' -o -name 'robots.txt' \) \
+    -exec sed -i "s#https://www\.unitycarrier\.com#https://$DOMAIN#g" {} +
+fi
 if [ -n "$WSS_DOMAIN" ]; then
   sed -i "s#webphoneWss: \"[^\"]*\"#webphoneWss: \"wss://$WSS_DOMAIN:8089/ws\"#; s#webphoneDomain: \"[^\"]*\"#webphoneDomain: \"$WSS_DOMAIN\"#" "$stage/uc-assets/config.js"
 fi
@@ -151,7 +158,7 @@ fi
 check() { curl -sk --max-time 10 --resolve "$DOMAIN:443:127.0.0.1" -o /dev/null -w '%{http_code}' "https://$DOMAIN$1" 2>/dev/null || true; }
 echo
 say "Checking"
-for page in / /login/ /signup/ /webphone/ /uc-assets/vendor/jssip.min.js; do
+for page in / /sip-trunking/ /call-center-voip/ /crypto-voip/ /login/ /signup/ /webphone/ /robots.txt /sitemap.xml /favicon.ico /uc-assets/vendor/jssip.min.js; do
   code="$(check "$page")"
   if [ "$code" = "200" ]; then ok "https://$DOMAIN$page"; else warn "https://$DOMAIN$page answered $code"; fi
 done

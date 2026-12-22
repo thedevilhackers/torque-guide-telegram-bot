@@ -1,0 +1,12 @@
+# Unity Carrier website
+User-agent: *
+Allow: /
+# Customer and admin panels, and the payment gateway's private endpoints
+Disallow: /panel/
+Disallow: /mbilling/
+Disallow: /pay/panel/
+Disallow: /pay/api.php
+Disallow: /pay/webhook.php
+Disallow: /pay/telegram.php
+
+Sitemap: https://www.unitycarrier.com/sitemap.xml
