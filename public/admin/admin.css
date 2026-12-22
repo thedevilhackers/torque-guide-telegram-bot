@@ -1436,3 +1436,91 @@ dialog.modal::backdrop {
   max-width: 420px;
   white-space: normal;
 }
+
+/* ---------- Growth ---------- */
+
+.growth-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.growth-grid .card {
+  margin: 0;
+}
+
+.growth-steps {
+  margin: 8px 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.growth-steps li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.growth-steps .tick {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--line);
+  border-radius: 6px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.growth-steps li.done .tick {
+  border-color: var(--good);
+  background: var(--good);
+}
+
+.growth-steps li.done {
+  color: var(--muted);
+}
+
+.growth-auto li {
+  align-items: center;
+}
+
+.growth-bars div {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 6px 0;
+}
+
+.growth-bars .bar {
+  height: 10px;
+  border-radius: 99px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.growth-bars .bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.growth-digest {
+  margin: 0;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  font: 14px/1.5 var(--font);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.card .table-wrap + .note {
+  margin-top: 14px;
+}

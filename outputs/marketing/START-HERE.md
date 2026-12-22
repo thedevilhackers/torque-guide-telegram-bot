@@ -11,6 +11,7 @@ Everything below is built into your website. Once each part is switched on, it r
 | **"Comment your car" Reels** | Commenters get that car's figures by DM automatically (through ManyChat), and the comments push the Reel to more people. | `COMMENT-YOUR-CAR-REELS.md` |
 | **Google Search ads** | Shows your ads only to people in Ranchi searching for tuning, their car, or ceramic coating. | `GOOGLE-ADS-KIT.md` |
 | **Partners** | Dealers, accessory shops, tyre shops and car clubs send customers for ₹500 per tune, tracked by Refer & earn. | `PARTNER-KIT.md` |
+| **Automatic routine** | A to-do list on Telegram every morning (chats waiting, enquiries to call, today's visits and posts, reviews to ask for) and a numbers report every Monday. One WhatsApp follow-up a day later to customers who looked at a car but didn't book. Festival posts that schedule themselves. **Admin → Growth** shows it all, and ticks the setup steps as you finish them. | `AUTOMATIC-ROUTINE.md` |
 
 ## The order to do it in
 

@@ -219,7 +219,8 @@ test("the ready-made photos and Reels are served for Meta to fetch; nothing else
 test("the admin screens fill, edit, reorder, post and remove", async (t) => {
   transact((data) => (data.socialPosts = []));
   const graph = fakeGraph();
-  const social = createSocial({ client: clientWith(graph) });
+  // A day with no festival post coming up, so Fill adds only the ready-made posts.
+  const social = createSocial({ client: clientWith(graph), now: () => Date.parse("2027-06-01T05:30:00Z") });
   const { request, login, close } = await startApp(social);
   t.after(close);
   assert.equal((await request("/api/admin/social")).status, 401);

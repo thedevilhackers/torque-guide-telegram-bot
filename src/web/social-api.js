@@ -83,7 +83,7 @@ export function registerSocialAdmin(admin, social) {
   );
 
   admin("POST", "/api/admin/social/fill", asHttp(() => {
-    const added = social.fill();
+    const added = social.fill() + social.addSeasonal();
     return { added, _log: added ? `Added ${added} ready-made posts to the social queue` : "" };
   }), manager);
 

@@ -35,9 +35,10 @@ function fakeCloud() {
   return { sent, text: record("text"), buttons: record("buttons"), list: record("list"), image: record("image"), template: record("template"), markRead: () => Promise.resolve() };
 }
 
-function setup({ aiEnabled = false, answer = async () => "AI answer" } = {}) {
+// start: the simulated time; tests that go through the admin panel, which reads the real clock, use now.
+function setup({ aiEnabled = false, answer = async () => "AI answer", start = START } = {}) {
   const cloud = fakeCloud();
-  const clock = { now: START };
+  const clock = { now: start };
   const asked = [];
   const ai = {
     enabled: () => aiEnabled,
@@ -375,7 +376,7 @@ test("Meta's webhook check and signed deliveries work; unsigned ones are refused
 });
 
 test("the admin inbox lists chats, replies, marks jobs done and sends offers only to people who haven't opted out", async (t) => {
-  const kit = setup();
+  const kit = setup({ start: Date.now() });
   const { request, login, close } = await startApp(kit.whatsapp);
   t.after(close);
   // A clean slate of chats for counting.

@@ -14,7 +14,7 @@ const can = (role) => (ROLE_RANK[state.user?.role] ?? 0) >= ROLE_RANK[role];
 
 // The menu, in groups. The third value is the least role that sees the section (staff otherwise).
 const NAV = [
-  ["", [["dashboard", "Dashboard"]]],
+  ["", [["dashboard", "Dashboard"], ["growth", "Growth"]]],
   ["Sales", [["orders", "Orders"], ["enquiries", "Enquiries"], ["whatsapp", "WhatsApp inbox"], ["waOffers", "WhatsApp offers", "manager"], ["social", "Instagram & Facebook", "manager"], ["franchise", "Franchise"], ["referrals", "Referrals"], ["referrers", "Refer & earn sign-ups"], ["mechanics", "Mechanics"]]],
   ["File service", [["files", "File orders"], ["payments", "Payments"], ["customers", "Customers"], ["tuneOptions", "Tune options"], ["creditPacks", "Credit packs"]]],
   ["Website", [["offers", "Offers"], ["products", "Products"], ["vehicles", "Vehicles"], ["ecus", "ECUs"], ["brands", "Brands"], ["services", "Services"], ["photos", "Photos"], ["franchisePackages", "Franchise packages"]]],
@@ -1288,6 +1288,79 @@ async function viewWaOffers(main) {
 }
 
 
+// ---------- Growth: the plan's routine, done by the website ----------
+
+const GROWTH_ROWS = [["newChats", "New WhatsApp chats"], ["enquiries", "Enquiries"], ["visitRequests", "Visit requests on WhatsApp"], ["jobsDone", "Jobs marked done"], ["referrals", "Referrals"], ["postsPublished", "Posts published"]];
+
+async function viewGrowth(main) {
+  const data = await api("/api/admin/growth");
+  const doneCount = data.setup.filter((step) => step.done).length;
+  const auto = data.automations;
+  const plain = (html) => new DOMParser().parseFromString(html, "text/html").body.textContent;
+  const sendButton = can("manager") && data.telegramRunning
+    ? h("button", { class: "btn", type: "button", text: "Send today's list to Telegram", onclick: async () => {
+        try {
+          const { sent } = await api("/api/admin/growth/send", { method: "POST" });
+          toast(`Sent to ${sent} chat${sent === 1 ? "" : "s"}`);
+        } catch (error) {
+          reportError(error);
+        }
+      } })
+    : null;
+  const automation = (title, on, detail) => h("li", {}, h("span", {}, title, h("span", { class: "sub", text: detail })), pill(on ? "completed" : "cancelled", on ? "On" : "Off"));
+  const max = Math.max(1, ...data.topCars.map((car) => car.count));
+  main.replaceChildren(
+    ...[
+      pageHead("Growth", "What the website now does by itself every day, and the setup steps it checks for you.", sendButton),
+      h("div", { class: "growth-grid" },
+        h("section", { class: "card" },
+          h("h2", { text: `Setup: ${doneCount} of ${data.setup.length} done` }),
+          h("ul", { class: "growth-steps" },
+            ...data.setup.map((step) => h("li", { class: step.done ? "done" : "" }, h("span", { class: "tick", "aria-hidden": "true", text: step.done ? "✓" : "" }), step.done ? step.title : h("a", { href: `#${step.section}`, text: step.title })))
+          ),
+          h("p", { class: "note", text: "These tick themselves as you set each one up. The steps the website can't see (Google Business Profile, partner visits, model days) are in the growth plan." })
+        ),
+        h("section", { class: "card" },
+          h("h2", { text: "Running by itself" }),
+          h("ul", { class: "list growth-auto" },
+            automation("Morning to-do list on Telegram", auto.digest && auto.telegram, auto.telegram ? "Monday to Saturday at 9:30" : "Link a Telegram chat in Settings → Telegram alerts"),
+            automation("Monday report on Telegram", auto.weekly && auto.telegram, "Last week's numbers against the week before"),
+            automation("WhatsApp follow-up for chats that didn't book", auto.nudges, `${auto.nudgedThisWeek} sent this week`),
+            automation("Review request after each job", auto.reviews, auto.reviews ? "The day after you mark a job done" : "Set the template in Settings → WhatsApp assistant"),
+            automation("Service reminder months later", auto.reminders, auto.reminders ? "Months after each job, as set in Settings" : "Set the template in Settings → WhatsApp assistant"),
+            automation("Festival posts", auto.seasonal, auto.seasonal ? "New Year, Makar Sankranti, Republic Day, weddings, after Holi" : "Turn on auto-posting in Settings → Instagram & Facebook")
+          )
+        )
+      ),
+      h("section", { class: "card" },
+        h("h2", { text: "This week so far, and last week" }),
+        dataTable(
+          [
+            { label: "", cell: (row) => row.label },
+            { label: "This week", class: "num", cell: (row) => String(row.now) },
+            { label: "Last week", class: "num", cell: (row) => String(row.before) }
+          ],
+          GROWTH_ROWS.map(([key, label]) => ({ id: key, label, now: data.thisWeek[key], before: data.lastWeek[key] }))
+        ),
+        h("p", { class: "note", text: "Ad spend and Google reviews live in Meta, Google and Google Maps: note them in the growth plan's scorecard on Mondays." })
+      ),
+      h("div", { class: "growth-grid" },
+        h("section", { class: "card" },
+          h("h2", { text: "Most asked about, last 30 days" }),
+          data.topCars.length
+            ? h("div", { class: "growth-bars" }, ...data.topCars.map((car) => h("div", {}, h("span", { text: car.name }), h("span", { class: "bar" }, h("i", { style: { width: `${(car.count / max) * 100}%` } })), h("b", { text: String(car.count) }))))
+            : h("p", { class: "empty", text: "Cars appear here as customers ask about them on WhatsApp and the website." }),
+          h("p", { class: "note", text: "Make your next Reel or ad about the car at the top." })
+        ),
+        h("section", { class: "card" },
+          h("h2", { text: "Today's list" }),
+          h("pre", { class: "growth-digest", text: plain(data.digest) })
+        )
+      )
+    ].filter(Boolean)
+  );
+}
+
 // ---------- Instagram and Facebook auto-posting ----------
 
 const SOCIAL_STATUS = { queued: ["new", "Waiting"], posting: ["booked", "Posting…"], posted: ["completed", "Posted"], "partly posted": ["booked", "Partly posted"], failed: ["cancelled", "Failed"] };
@@ -2038,7 +2111,13 @@ const SETTINGS_SECTIONS = [
   ["Instagram & Facebook", [
     { name: "socialAutoPost", label: "Post automatically from the queue in Instagram & Facebook", type: "checkbox", full: true, help: "Needs Instagram and Facebook connected on the server (see the setup guide)." },
     { name: "socialEveryDays", label: "Post every (days)", type: "number", step: "1", min: "1", max: "7" },
-    { name: "socialTime", label: "At (India time, 24-hour)", placeholder: "18:30", help: "Evenings, 6–9 pm, usually get the most views." }
+    { name: "socialTime", label: "At (India time, 24-hour)", placeholder: "18:30", help: "Evenings, 6–9 pm, usually get the most views." },
+    { name: "socialSeasonal", label: "Add festival posts by themselves (New Year, Makar Sankranti, Republic Day, wedding season, after Holi)", type: "checkbox", full: true, help: "Each joins the queue three weeks before its day; remove any you don't want." }
+  ]],
+  ["Automatic routine", [
+    { name: "growthDigest", label: "Send the morning to-do list to Telegram (Monday to Saturday, 9:30)", type: "checkbox", full: true, help: "Chats waiting, enquiries to call, today's visits and posts, and reviews to ask for." },
+    { name: "growthWeekly", label: "Send the Monday report to Telegram", type: "checkbox", full: true },
+    { name: "waNudgeOn", label: "Follow up once on WhatsApp with customers who looked at a car but didn't book", type: "checkbox", full: true, help: "About a day later, inside WhatsApp's free 24-hour window. Never to anyone who booked, asked for the team or replied STOP." }
   ]],
   ["Ads & tracking", [
     { name: "metaPixelId", label: "Meta Pixel ID", placeholder: "123456789012345", help: "Meta Events Manager → Data sources → your pixel. Lets Instagram and Facebook ads reach people again who visited the site or tapped WhatsApp." },
@@ -2747,6 +2826,7 @@ async function route() {
   main.replaceChildren(h("p", { class: "boot", text: "Loading…" }));
   try {
     if (known === "dashboard") await viewDashboard(main);
+    else if (known === "growth") await viewGrowth(main);
     else if (known === "orders") await viewOrders(main, id);
     else if (known === "enquiries") await viewEnquiries(main, id);
     else if (known === "whatsapp") await viewWhatsapp(main, id);

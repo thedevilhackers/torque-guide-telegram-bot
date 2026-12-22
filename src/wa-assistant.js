@@ -244,7 +244,11 @@ export function createAssistant({ cloud = createCloud(), ai = { enabled: tuningS
     const buttons = [{ id: `book:${vehicle.id}`, title: "📅 Book visit" }];
     if (availableStages(vehicle).some((stage) => stage > 1)) buttons.push({ id: `stages:${vehicle.id}`, title: "⚙️ Stage 2 / 3" });
     buttons.push({ id: "human", title: "👤 Team se baat" });
-    setState(waId, { vehicleId: vehicle.id });
+    updateContact(waId, (contact) => {
+      contact.state = { vehicleId: vehicle.id };
+      // The cars each customer looked at, for the weekly "most asked about" list.
+      contact.carsSeen = [...(contact.carsSeen ?? []), { id: vehicle.id, at: iso() }].slice(-20);
+    }, iso());
     const imageUrl = origin ? `${origin}/api/vehicles/${encodeURIComponent(vehicle.id)}/graph.png?stage=1` : undefined;
     try {
       return await ask(waId, body, buttons, imageUrl ? { imageUrl } : {});
@@ -303,10 +307,12 @@ export function createAssistant({ cloud = createCloud(), ai = { enabled: tuningS
     if (!state.date || !slot) return startBooking(waId, state.vehicleId);
     const vehicle = state.vehicleId ? getVehicle(state.vehicleId) : null;
     const when = `${dayLabel(state.date)}, ${slot.label}`;
-    recordWhatsappEnquiry({ waId, name: contact?.name, vehicleId: vehicle?.id, vehicleText: state.carText, message: `Visit request (WhatsApp): ${when}` });
+    recordWhatsappEnquiry({ waId, name: contact?.name, vehicleId: vehicle?.id, vehicleText: state.carText, message: `Visit request (WhatsApp): ${when}`, visit: { date: state.date, slot: slot.id.slice(5) } });
     updateContact(waId, (entry) => {
       entry.state = { vehicleId: state.vehicleId };
       entry.needsReply = true;
+      // A booked customer gets no "still interested?" follow-up.
+      entry.bookedAt = iso();
     }, iso());
     const map = mapLink();
     const { address } = settings();

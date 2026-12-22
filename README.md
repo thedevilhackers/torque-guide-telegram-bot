@@ -98,6 +98,7 @@ Open http://localhost:3000 for the site and http://localhost:3000/admin for the 
 
 ## Admin panel
 
+- **Growth**: the setup steps, ticked by themselves as each is done; this week's numbers against last week's (WhatsApp chats, enquiries, visit requests, jobs, referrals, posts); the most asked-about cars; today's to-do list; and what runs automatically. **Send today's list to Telegram** sends the morning list on demand. Settings → Automatic routine switches the morning list (Monday to Saturday, 9:30 India time), the Monday report and the WhatsApp follow-up on or off.
 - **WhatsApp inbox**: every chat with the WhatsApp assistant. Read and reply (within WhatsApp's 24-hour window), pause or resume the assistant for a chat, mark a job done (which schedules the review request and service reminder), and stop offers for a customer. Chats waiting for a person show a count in the menu and send a Telegram alert.
 - **WhatsApp offers**: send an approved template to everyone who has messaged the number, those active recently, or customers with a job done. People who replied STOP are always left out.
 - **Instagram & Facebook**: a queue of posts that go out automatically every few days at a set time (Settings → Instagram & Facebook). **Fill the queue** adds the ready-made photo posts and voiced Reels from `outputs/ads` with their captions; add your own photos, edit captions, reorder, set a time, or post now.

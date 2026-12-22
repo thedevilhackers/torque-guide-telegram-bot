@@ -489,7 +489,15 @@ export const DEFAULT_SETTINGS = {
   // Instagram and Facebook auto-posting (Settings → Instagram & Facebook). Off until the owner turns it on.
   socialAutoPost: false,
   socialEveryDays: 2,
-  socialTime: "18:30"
+  socialTime: "18:30",
+  // Festival posts (New Year, Makar Sankranti, Republic Day, wedding season, after Holi) added to the
+  // queue by themselves while auto-posting is on.
+  socialSeasonal: true,
+  // Automatic routine (Settings → Automatic routine): the morning to-do list and the Monday report on
+  // Telegram, and one WhatsApp follow-up to customers who looked at a car but didn't book.
+  growthDigest: true,
+  growthWeekly: true,
+  waNudgeOn: true
 };
 
 // What a tuning file order can include, priced in credits (up to two decimals), following the
@@ -776,6 +784,8 @@ export function seedData(envSettings = {}) {
     waCampaigns: [],
     // Instagram and Facebook auto-posting: the queue of posts, and when the next one is due.
     socialPosts: [],
-    socialState: { nextAt: null, signature: "" }
+    socialState: { nextAt: null, signature: "" },
+    // When the morning list and the Monday report last went out.
+    growthState: {}
   };
 }

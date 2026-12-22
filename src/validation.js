@@ -359,7 +359,11 @@ export function validateSettings(input) {
     waTemplateLanguage: templateLanguage(input.waTemplateLanguage),
     socialAutoPost: bool(input.socialAutoPost),
     socialEveryDays: Math.round(number(input.socialEveryDays ?? 2, "Post every (days)", { min: 1, max: 7 })),
-    socialTime: postingTime(input.socialTime)
+    socialTime: postingTime(input.socialTime),
+    socialSeasonal: bool(input.socialSeasonal ?? true),
+    growthDigest: bool(input.growthDigest ?? true),
+    growthWeekly: bool(input.growthWeekly ?? true),
+    waNudgeOn: bool(input.waNudgeOn ?? true)
   };
 }
 

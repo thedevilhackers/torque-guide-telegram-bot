@@ -9,6 +9,7 @@ import { sendText } from "./telegram.js";
 import { createApp } from "./web/app.js";
 import { createWhatsapp } from "./web/whatsapp-api.js";
 import { createSocial } from "./social.js";
+import { createGrowthReports } from "./growth.js";
 
 // Runs the website, the admin panel and the Telegram bot in one process, so they share one database.
 
@@ -32,6 +33,8 @@ server.listen(config.port, config.host, () => {
 
 if (config.telegramBotToken) {
   startAlerts({ send: sendText });
+  // The morning to-do list (Monday to Saturday, 9:30) and the Monday report, to the linked chats.
+  createGrowthReports({ send: sendText }).start();
   startBot()
     .then((username) => {
       botUsername = username;

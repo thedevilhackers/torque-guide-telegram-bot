@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { db, settings, transact } from "./db.js";
-import { updateContact, waContacts } from "./wa-store.js";
+import { getVehicle } from "./vehicles.js";
+import { botPaused, updateContact, waContacts } from "./wa-store.js";
 
 // Messages the business starts: offers sent from the admin panel to everyone who has messaged the
 // WhatsApp number, and two automatic follow-ups after a job is marked done (a review request the next
@@ -114,9 +115,44 @@ export function createOutbound({ deliver, now = () => Date.now(), pause = (ms) =
     return counts;
   }
 
+  // One gentle follow-up to a customer who looked at a car but didn't book: about 20–23 hours after
+  // their last message, still inside WhatsApp's free 24-hour window, so it's a reply, not an offer.
+  // Never to anyone who booked, asked for the team, has a chat waiting for the team, replied STOP, or
+  // had a follow-up in the last 14 days.
+  async function runNudges() {
+    const current = settings();
+    if (!current.waNudgeOn || !current.waAssistantOn || !sendingHours(now())) return 0;
+    let sent = 0;
+    for (const contact of waContacts()) {
+      const last = Date.parse(contact.lastInboundAt ?? "");
+      const vehicle = contact.state?.vehicleId ? getVehicle(contact.state.vehicleId) : null;
+      if (!vehicle || contact.optedOut || contact.needsReply || botPaused(contact, now())) continue;
+      if (!Number.isFinite(last) || now() - last < 20 * 3_600_000 || now() - last > 23 * 3_600_000) continue;
+      if (Date.parse(contact.bookedAt ?? "") >= last - DAY_MS) continue;
+      if (Date.parse(contact.nudgedAt ?? "") > now() - 14 * DAY_MS) continue;
+      // Our own last message must be older than theirs: a chat we've already followed up stays quiet.
+      if (Date.parse(contact.lastOutboundAt ?? "") > last + 10 * 60_000) continue;
+      const name = String(contact.name ?? "").trim().split(/\s+/)[0];
+      const body = [
+        `Namaste${name ? ` ${name} ji` : ""}! 🙏 Kal aapne *${vehicle.brand} ${vehicle.model}* ke power figures dekhe the.`,
+        "",
+        "Visit book karna chahenge? Pehle health check karke aapki car ka sahi estimate denge. Workshop Mon–Sat, 9 se 6 khula hai."
+      ].join("\n");
+      updateContact(contact.waId, (entry) => (entry.nudgedAt = new Date(now()).toISOString()), new Date(now()).toISOString());
+      try {
+        await deliver(contact.waId, "buttons", [body, [{ id: `book:${vehicle.id}`, title: "📅 Book visit" }, { id: "human", title: "👤 Team se baat" }]], `${body}\n[📅 Book visit | 👤 Team se baat]`, "follow-up:nudge");
+        sent++;
+      } catch {
+        // Recorded in the chat as not delivered; not retried.
+      }
+    }
+    return sent;
+  }
+
   // Checks for due follow-ups every hour. Returns a function that stops it.
   function startFollowUps() {
-    const tick = () => runFollowUps().catch((error) => console.error("WhatsApp follow-ups failed:", error.message));
+    const tick = () =>
+      Promise.all([runFollowUps(), runNudges()]).catch((error) => console.error("WhatsApp follow-ups failed:", error.message));
     const first = setTimeout(tick, 60_000);
     const timer = setInterval(tick, 60 * 60_000);
     first.unref?.();
@@ -127,5 +163,5 @@ export function createOutbound({ deliver, now = () => Date.now(), pause = (ms) =
     };
   }
 
-  return { startCampaign, runFollowUps, startFollowUps, campaigns: () => db().waCampaigns ?? [] };
+  return { startCampaign, runFollowUps, runNudges, startFollowUps, campaigns: () => db().waCampaigns ?? [] };
 }

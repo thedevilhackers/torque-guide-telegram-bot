@@ -18,6 +18,7 @@ import { registerFileAdminRoutes } from "./file-admin-api.js";
 import { HttpError, rateLimiter, readJson, sameOrigin, sendJson } from "./http.js";
 import { registerWhatsappAdmin } from "./whatsapp-api.js";
 import { registerSocialAdmin } from "./social-api.js";
+import { digestText, growthOverview } from "../growth.js";
 
 export const UPLOAD_DIR = join(DATA_DIR, "uploads");
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -752,6 +753,23 @@ export function registerAdminRoutes(route, { botUsername = () => "", sendAlert =
   // ---------- Instagram and Facebook auto-posting ----------
 
   if (social) registerSocialAdmin(admin, social);
+
+  // ---------- Growth: the plan's routine, worked out from the website's own records ----------
+
+  admin("GET", "/api/admin/growth", () => ({ ...growthOverview(), digest: digestText(db(), Date.now()), telegramRunning: Boolean(sendAlert) }));
+
+  // Sends today's to-do list to the linked Telegram chats now, as it goes out each morning.
+  admin(
+    "POST",
+    "/api/admin/growth/send",
+    async () => {
+      if (!sendAlert) throw new InputError("The Telegram bot isn't running. Set TELEGRAM_BOT_TOKEN on the server and restart it.");
+      if (!alertChats().length) throw new InputError("No Telegram chat is linked yet. Connect one in Settings → Telegram alerts.");
+      const sent = await broadcast({ text: digestText(db(), Date.now()) }, sendAlert);
+      return { sent, _log: "Sent today's to-do list to Telegram" };
+    },
+    { role: "manager" }
+  );
 }
 
 // Statuses a bulk change can set, per section. Staff may bulk-change only the first three.

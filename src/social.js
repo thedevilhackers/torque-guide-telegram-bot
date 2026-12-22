@@ -33,7 +33,22 @@ export const FILL_ORDER = [
 ];
 
 // The library files, by the name they're served under (/social/<name>).
-export const LIBRARY_FILES = new Map(SOCIAL_LIBRARY.map((entry) => [basename(entry.file), entry.file]));
+// Festival posts that join the queue by themselves, three weeks before their date, while auto-posting
+// and Settings → "Festival posts" are on. Each goes out on its day at its time (India). The images are
+// rendered by scripts/seasonal-posts/render.cjs. They greet and remind; none promises an offer or price.
+const SEASON_TAGS = "#ranchi #jharkhand #unityperformance #ranchicars #cartuning #carcare";
+export const SEASONAL_POSTS = [
+  { id: "roadtrip-2026", date: "2026-12-26", time: "10:30", file: "social/season-roadtrip.jpg", title: "Year-end drives (festival post)", caption: ["Netarhat, Patratu ya Betla ki planning hai? 🚗🌄", "", "Trip se pehle car check karwa lijiye: fault scan, tyres, brakes, coolant aur battery.", "", "📲 WhatsApp: +91 87096 47229", "📍 Argora, Ranchi · Mon–Sat 9–6", "", `#roadtrip #netarhat #patratu #betla ${SEASON_TAGS}`].join("\n") },
+  { id: "newyear-2027", date: "2027-01-01", time: "10:30", file: "social/season-newyear.jpg", title: "Happy New Year 2027 (festival post)", caption: ["Happy New Year 2027! 🎉", "", "Ranchi, thank you for trusting us with your cars. Here's to a year of smooth, strong drives.", "", "Team Unity Performance, Argora", "", `#happynewyear #newyear2027 ${SEASON_TAGS}`].join("\n") },
+  { id: "wedding-2027-01", date: "2027-01-10", time: "18:30", file: "social/season-wedding.jpg", title: "Wedding season shine (festival post)", caption: ["Shaadi ka season, gaadi bhi chamakni chahiye! ✨", "", "Wedding aur family cars ke liye ceramic coating aur detailing, hamari Argora workshop par.", "", "📲 Book on WhatsApp: +91 87096 47229", "", `#weddingseason #ceramiccoating #cardetailing ${SEASON_TAGS}`].join("\n") },
+  { id: "sankranti-2027", date: "2027-01-14", time: "09:30", file: "social/season-sankranti.jpg", title: "Makar Sankranti (festival post)", caption: ["Makar Sankranti aur Tusu Parab ki dher saari shubhkamnayein! 🪁", "", "Aapko aur aapke parivaar ko khushiyon bhara saal mubarak.", "", "Team Unity Performance, Ranchi", "", `#makarsankranti #tusuparab ${SEASON_TAGS}`].join("\n") },
+  { id: "republic-2027", date: "2027-01-26", time: "09:30", file: "social/season-republic.jpg", title: "Republic Day (festival post)", caption: ["Happy Republic Day! 🇮🇳", "", "Proud to serve the drivers of Jharkhand, from our workshop in Argora, Ranchi.", "", `#republicday #26january ${SEASON_TAGS}`].join("\n") },
+  { id: "wedding-2027-02", date: "2027-02-07", time: "18:30", file: "social/season-wedding.jpg", title: "Wedding season shine, February (festival post)", caption: ["Shaadi ki taiyaari mein gaadi ko mat bhooliye! ✨", "", "Ceramic coating aur detailing: wedding cars ke liye shine jo tikti hai.", "", "📲 Book on WhatsApp: +91 87096 47229 · 📍 Argora, Ranchi", "", `#weddingseason #ceramiccoating #cardetailing ${SEASON_TAGS}`].join("\n") },
+  { id: "holi-2027", date: "2027-03-24", time: "18:30", file: "social/season-holi.jpg", title: "After Holi (festival post)", caption: ["Holi ke baad, chamak wapas! 🎨", "", "Paint par rang ke daag? Pehle proper wash, phir ceramic coating se protection.", "", "📲 WhatsApp: +91 87096 47229 · 📍 Argora, Ranchi", "", `#holi #carwash #ceramiccoating ${SEASON_TAGS}`].join("\n") }
+];
+const seasonalAt = (entry) => Date.parse(`${entry.date}T${entry.time}:00+05:30`);
+
+export const LIBRARY_FILES = new Map([...SOCIAL_LIBRARY, ...SEASONAL_POSTS].map((entry) => [basename(entry.file), entry.file]));
 export const libraryPath = (entry) => `/social/${basename(entry.file)}`;
 
 export function publicOrigin() {
@@ -178,6 +193,23 @@ export function createSocial({ client = createSocialClient(), now = () => Date.n
     return added.length;
   }
 
+  // Queues each festival post three weeks ahead of its date, once (a removed one stays removed).
+  function addSeasonal() {
+    if (!settings().socialSeasonal) return 0;
+    const known = new Set(posts().map((post) => post.seasonalId).filter(Boolean));
+    const removed = new Set(db().socialState?.seasonalSeen ?? []);
+    const due = SEASONAL_POSTS.filter((entry) => !known.has(entry.id) && !removed.has(entry.id) && seasonalAt(entry) > now() && seasonalAt(entry) - now() <= 21 * DAY_MS);
+    if (!due.length) return 0;
+    transact((data) => {
+      data.socialPosts ??= [];
+      for (const entry of due) {
+        data.socialPosts.push(newPost({ source: "seasonal", seasonalId: entry.id, kind: "image", file: libraryPath(entry), title: entry.title, caption: entry.caption, scheduledAt: iso(seasonalAt(entry)) }));
+      }
+      data.socialState = { ...(data.socialState ?? {}), seasonalSeen: [...new Set([...(data.socialState?.seasonalSeen ?? []), ...due.map((entry) => entry.id)])] };
+    });
+    return due.length;
+  }
+
   // Posts to every chosen account that hasn't already got it, so "Try again" never posts twice.
   async function publish(id) {
     const post = posts().find((entry) => entry.id === id);
@@ -219,7 +251,7 @@ export function createSocial({ client = createSocialClient(), now = () => Date.n
     const state = db().socialState ?? {};
     if (state.nextAt && state.signature === signature) return Date.parse(state.nextAt);
     const at = nextOccurrence(now(), time);
-    transact((data) => (data.socialState = { nextAt: iso(at), signature }));
+    transact((data) => (data.socialState = { ...(data.socialState ?? {}), nextAt: iso(at), signature }));
     return at;
   }
 
@@ -227,6 +259,7 @@ export function createSocial({ client = createSocialClient(), now = () => Date.n
   // when the rhythm says so. One post per check.
   async function tick() {
     if (!settings().socialAutoPost) return null;
+    addSeasonal();
     const queued = posts().filter((post) => post.status === "queued");
     const timed = queued.find((post) => post.scheduledAt && Date.parse(post.scheduledAt) <= now());
     if (timed) return publish(timed.id);
@@ -236,7 +269,7 @@ export function createSocial({ client = createSocialClient(), now = () => Date.n
     const { socialEveryDays: every, socialTime: time } = settings();
     let following = slotOn(due, time, Number(every) || 2);
     if (following <= now()) following = nextOccurrence(now(), time);
-    transact((data) => (data.socialState = { nextAt: iso(following), signature: `${time}|${every}` }));
+    transact((data) => (data.socialState = { ...(data.socialState ?? {}), nextAt: iso(following), signature: `${time}|${every}` }));
     return next ? publish(next.id) : null;
   }
 
@@ -255,5 +288,5 @@ export function createSocial({ client = createSocialClient(), now = () => Date.n
     return () => clearInterval(timer);
   }
 
-  return { addFromLibrary, addUpload, fill, publish, tick, start, nextAt, posts, check: () => client.check() };
+  return { addFromLibrary, addUpload, addSeasonal, fill, publish, tick, start, nextAt, posts, check: () => client.check() };
 }
