@@ -569,3 +569,6 @@ legend { font-weight: 700; font-size: 14px; padding: 0 6px; }
 .cid .link { margin-left: 4px; }
 .kv dd .cid-value { white-space: nowrap; }
 .kv dd:has([data-cid]), .kv dd:has(.inline-edit) { flex-wrap: wrap; }
+
+.dev-new { display: grid; gap: 8px; margin: 10px 0; }
+.dev-new input { font: 13px/1.4 var(--mono, monospace); }

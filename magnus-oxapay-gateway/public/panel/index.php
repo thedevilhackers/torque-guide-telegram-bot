@@ -273,6 +273,15 @@ if ($isPost) {
             case 'activity':
                 $result = $panel->admin()->activity($str('q'), $int('before'));
                 break;
+            case 'device_info':
+                $result = $panel->admin()->deviceStatus();
+                break;
+            case 'device_create':
+                $result = $panel->admin()->deviceCreate();
+                break;
+            case 'device_off':
+                $result = $panel->admin()->deviceOff();
+                break;
             case 'user_cid':
                 $result = $panel->admin()->setCallerIdAccess($int('id'), !empty($input['on']));
                 break;
@@ -447,7 +456,7 @@ $client['login'] = $siteLogin !== '' ? $siteLogin : $magnusPath;
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=<?= Settings::THEME_FONTS[$theme] ?>&display=swap">
-    <link rel="stylesheet" href="panel.css?v=11">
+    <link rel="stylesheet" href="panel.css?v=12">
 </head>
 <body>
 <div class="backdrop" aria-hidden="true"></div>
@@ -888,6 +897,24 @@ $client['login'] = $siteLogin !== '' ? $siteLogin : $magnusPath;
                 <?php endif; ?>
             </section>
         <?php else: ?>
+            <?php if ($isAdmin && !empty($can['users'])): ?>
+                <section class="card" id="device">
+                    <div class="row"><h2>📟 Desk phone status</h2><span class="badge" id="dev-badge">…</span></div>
+                    <p class="muted">A secret link for the Unity Carrier desk phone (ESP32 with a touch screen). Its screen then shows who is in the
+                        customer panel now, the calls running and the support chats waiting, updated every 20 seconds. Paste the link into the
+                        phone's setup page. The link can only read these numbers; turn it off here at any time.</p>
+                    <p class="small muted" id="dev-info"></p>
+                    <div id="dev-new" class="dev-new" hidden>
+                        <label class="field"><span>Your link (shown only now: copy it to the phone)</span><input id="dev-url" readonly></label>
+                        <button class="btn light" type="button" id="dev-copy">Copy</button>
+                    </div>
+                    <div class="actions">
+                        <button class="btn" type="button" id="dev-create">Make a link</button>
+                        <button class="btn light" type="button" id="dev-off" hidden>Turn off</button>
+                    </div>
+                    <p class="msg" id="dev-msg" role="status" hidden></p>
+                </section>
+            <?php endif; ?>
             <?php if ($view['telegram']['enabled']): ?>
                 <section class="card">
                     <div class="row">
@@ -985,6 +1012,6 @@ $client['login'] = $siteLogin !== '' ? $siteLogin : $magnusPath;
 <script type="application/json" id="panel-config"><?= json_encode($client, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
 <script src="qrcode.js?v=1.4.4"></script>
 <script src="panel.js?v=6"></script>
-<script src="panel-app.js?v=7"></script>
+<script src="panel-app.js?v=8"></script>
 </body>
 </html>

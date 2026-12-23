@@ -3515,6 +3515,44 @@ test('caller ID in the bot: admin button and /cidaccess, customers change it und
     check(strpos($already['text'], 'cannot change their caller ID') !== false, 'already off');
 });
 
+test('desk phone status: a secret read-only link with the live numbers, replaced or turned off', function () {
+    [$app, $fake, $pdo] = adminApp();
+    $admin = panelFor($app, $pdo, 1, 'root', true)->admin();
+    same(false, $admin->deviceStatus()['on'], 'off until made');
+    $made = $admin->deviceCreate();
+    check(preg_match('#/panel/device\.php\?k=([a-f0-9]{48})$#', $made['url'], $m) === 1, 'a link with a 48-character secret: ' . $made['url']);
+    $first = $m[1];
+    $status = new \Gateway\DeviceStatus($app, new \Gateway\MagnusDb($app, $pdo));
+    check($status->check($first), 'the secret works');
+    check(!$status->check(str_repeat('a', 48)) && !$status->check('') && !$status->check($first . 'x') && !$status->check(strtoupper($first)), 'nothing else does');
+    check(strpos((string) $app->db()->kvGet('device_status'), $first) === false, 'only a hash is stored');
+
+    $iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+    $presence = $app->presence();
+    $presence->touch(['id_user' => 7, 'username' => 'alice', 'is_admin' => false], '203.0.113.5', $iphone, time() - 300);
+    $presence->touch(['id_user' => 7, 'username' => 'alice', 'is_admin' => false], '203.0.113.5', $iphone, time() - 10);
+    $presence->touch(['id_user' => 1, 'username' => 'root', 'is_admin' => true], '192.0.2.1', 'Chrome/131 Windows', time());
+    $app->support()->fromCustomer('carol', 'Can I get a better rate?');
+    $text = \Gateway\DeviceStatus::text($status->snapshot());
+    foreach (["ok=1\n", "online=1\n", "admins=1\n", "live=1\n", "calls_today=3\n", "support=1\n", "c=alice|Safari/iPhone|5\n"] as $line) {
+        check(strpos($text, $line) !== false, 'status line ' . trim($line));
+    }
+    check(preg_match('/^updated=\d\d:\d\d$/m', $text) === 1, 'with the server time');
+    check(strpos($text, '203.0.113.5') === false, 'no IP addresses on the phone');
+    same(\Gateway\DeviceStatus::text(['visitors' => [['user' => "evil|x\nok=0", 'device' => 'a=b', 'minutes' => 1]]]) === "ok=1\nonline=\nadmins=\ntoday=\nlive=\ncalls_today=\nminutes_today=\nsupport=\nupdated=\nc=evilxok0|ab|1\n", true,
+        'names cannot break the lines');
+    check($admin->deviceStatus()['used'] > 0, 'the panel shows when the phone last read it');
+
+    $second = substr($admin->deviceCreate()['url'], -48);
+    check(!$status->check($first) && $status->check($second), 'a new link stops the old one');
+    same(['on' => false], $admin->deviceOff());
+    check(!$status->check($second), 'turned off');
+    $actions = array_column($admin->activity('desk phone', 0)['entries'], 'action');
+    check(in_array('Admin made a desk phone status link', $actions, true) && in_array('Admin turned off the desk phone status link', $actions, true), 'in the activity list');
+    $billing = panelFor($app, $pdo, 1, 'root', true, ['refill' => 'cr'])->admin();
+    throwsUserError(function () use ($billing) { $billing->deviceCreate(); }, 'forbidden');
+});
+
 test('web: pages may only run this site\'s scripts and be framed by this site', function () {
     $csp = \Gateway\Web::csp('abc123');
     foreach (["default-src 'self'", "script-src 'self' 'nonce-abc123'", "frame-ancestors 'self'", "object-src 'none'", "base-uri 'none'", "connect-src 'self'"] as $part) {

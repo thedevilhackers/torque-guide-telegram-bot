@@ -773,6 +773,43 @@ final class AdminPanel
         }
     }
 
+    // ------------------------------------------------------------ desk phone
+
+    /** @return array{on:bool, by?:string, at?:int, used?:int} the desk phone status link, if one is on */
+    public function deviceStatus(): array
+    {
+        $this->need('user', 'r', 'see customers');
+        $info = (new DeviceStatus($this->app, $this->magnus))->info();
+
+        return ['on' => $info !== null] + ($info ?? []);
+    }
+
+    /**
+     * Makes a new desk phone status link (the old one stops working). The link is shown only now.
+     *
+     * @return array{on:bool, url:string, by:string, at:int, used:int}
+     */
+    public function deviceCreate(): array
+    {
+        $this->need('user', 'r', 'see customers');
+        if (!$this->app->db()->rateLimit('panel_device:' . strtolower($this->admin), 10, 3600)) {
+            throw new UserError('rate_limited', 'Too many links made. Please wait an hour.', 429);
+        }
+        $status = new DeviceStatus($this->app, $this->magnus);
+        $token = $status->create($this->admin);
+
+        return ['on' => true, 'url' => $status->url($token)] + (array) $status->info();
+    }
+
+    /** @return array{on:bool} */
+    public function deviceOff(): array
+    {
+        $this->need('user', 'r', 'see customers');
+        (new DeviceStatus($this->app, $this->magnus))->off($this->admin);
+
+        return ['on' => false];
+    }
+
     // --------------------------------------------------------------- activity
 
     /**

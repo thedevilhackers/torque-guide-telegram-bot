@@ -775,6 +775,44 @@
         every(60, loadDashboard);
     }
 
+    // -------------------------------------------------------- desk phone status
+
+    if ($('device')) {
+        var devPaint = function (d) {
+            $('dev-badge').textContent = d.on ? 'On' : 'Off';
+            $('dev-badge').className = 'badge' + (d.on ? ' ok' : '');
+            $('dev-off').hidden = !d.on;
+            $('dev-create').textContent = d.on ? 'Make a new link' : 'Make a link';
+            $('dev-info').textContent = d.on
+                ? 'Made by ' + d.by + ', ' + ago(d.at) + (d.used ? ' · last read by the phone ' + ago(d.used) : ' · not used by a phone yet') + '.'
+                : 'No link: no desk phone can read the numbers.';
+        };
+        post('device_info').then(devPaint).catch(function (err) { say($('dev-msg'), err.message, 'err'); });
+        $('dev-create').addEventListener('click', function () {
+            if ($('dev-off').hidden === false && !confirmText('Make a new link? The phone using the old one stops showing the numbers until you give it the new link.')) return;
+            busy($('dev-create'), true, 'Making…');
+            post('device_create').then(function (d) {
+                devPaint(d);
+                $('dev-url').value = d.url;
+                $('dev-new').hidden = false;
+                $('dev-url').select();
+                say($('dev-msg'), 'Copy the link now: it is not shown again. On the phone: Menu → Wi-Fi & SIP setup → Admin screen.', 'ok');
+            }).catch(function (err) {
+                say($('dev-msg'), err.message, 'err');
+            }).then(function () { busy($('dev-create'), false); });
+        });
+        $('dev-copy').addEventListener('click', function () { copyText($('dev-url').value, $('dev-copy')); });
+        $('dev-off').addEventListener('click', function () {
+            if (!confirmText('Turn off the desk phone status link? The phone stops showing the numbers.')) return;
+            post('device_off').then(function (d) {
+                devPaint(d);
+                $('dev-new').hidden = true;
+                $('dev-url').value = '';
+                say($('dev-msg'), 'Turned off.', 'ok');
+            }).catch(function (err) { say($('dev-msg'), err.message, 'err'); });
+        });
+    }
+
     // -------------------------------------------------------------- activity
 
     if (cfg.tab === 'activity') {
