@@ -10,6 +10,7 @@ Built from this folder's code with the default `config.h` (2.4" ILI9341 + XPT204
 | `ScreenTest-N16R8-full.bin` | screen test (`test/ScreenTest`): checks each screen wire, blinks the backlight, reads the screen chip's ID and fills it red, green, blue, white; the report is on the Serial Monitor at 115200. Screen RESET on GPIO 7 | `0x0` |
 | `PinFinder-N16R8-full.bin` | screen pin finder (`test/PinFinder`): tries every way the screen's SCK, SDI, SDO, CS and DC wires could sit on the board and reports the pins where the screen answers | `0x0` |
 | `PinBlink-N16R8-full.bin` | pin blinker (`test/PinBlink`): GPIO 7, 9–13, 15, 16 and 21 switch on and off once a second; move the screen's LED wire onto each pin to see that it works | `0x0` |
+| `TouchTest-N16R8-full.bin` | touch chip test (`test/TouchTest`): reads the XPT2046 over the shared SCK/SDI/SDO wires, to tell wiring faults from a faulty screen | `0x0` |
 | `UnityPhone-N16R8-update.bin` | later updates from the phone's setup page (**Firmware update**) | — |
 
 **Flash from Chrome or Edge, no Arduino IDE needed:** open https://espressif.github.io/esptool-js/, plug in the board, Baudrate 921600, **Connect**, pick the port, Flash Address `0x0`, choose `UnityPhone-N16R8-full.bin`, **Program**. When it says done, press **RESET** on the board.
