@@ -1,0 +1,3 @@
+node_modules/
+# Arduino build output
+unitycarrier-esp32-phone/UnityPhone/build/

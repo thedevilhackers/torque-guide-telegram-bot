@@ -1,0 +1,320 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1900" height="1236" viewBox="0 0 1900 1236" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
+<rect width="1900" height="1236" fill="#FFFFFF"/>
+<text x="60" y="50" font-size="30" fill="#0F172A" text-anchor="start" font-weight="bold" dominant-baseline="middle" >Unity Carrier desk phone: wiring</text>
+<text x="60" y="86" font-size="17" fill="#475569" text-anchor="start" font-weight="normal" dominant-baseline="middle" >ESP32-S3 N16R8 (DevKitC-1 pin order) + 2.4" SPI touch screen (ILI9341 + XPT2046) + MAX9814 mic + PAM8403 amplifier. Pins as in config.h.</text>
+<rect x="60" y="120" width="340" height="580" rx="14" fill="#B91C1C"/>
+<rect x="82" y="160" width="200" height="500" rx="6" fill="#0B1220"/>
+<text x="182" y="380" font-size="24" fill="#E2E8F0" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >2.4" TFT</text>
+<text x="182" y="412" font-size="17" fill="#94A3B8" text-anchor="middle" font-weight="normal" dominant-baseline="middle" >ILI9341</text>
+<text x="182" y="436" font-size="17" fill="#94A3B8" text-anchor="middle" font-weight="normal" dominant-baseline="middle" >+ XPT2046 touch</text>
+<text x="182" y="140" font-size="14" fill="#FEE2E2" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >SCREEN (back side: pins)</text>
+<circle cx="388" cy="175" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="374" y="175" font-size="14" fill="#FFFFFF" text-anchor="end" font-weight="bold" dominant-baseline="middle" >VCC</text>
+<circle cx="388" cy="211" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="374" y="211" font-size="14" fill="#FFFFFF" text-anchor="end" font-weight="bold" dominant-baseline="middle" >GND</text>
+<circle cx="388" cy="247" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="374" y="247" font-size="14" fill="#FFFFFF" text-anchor="end" font-weight="bold" dominant-baseline="middle" >CS</text>
+<circle cx="388" cy="283" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="374" y="283" font-size="14" fill="#FFFFFF" text-anchor="end" font-weight="bold" dominant-baseline="middle" >RESET</text>
+<circle cx="388" cy="319" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="374" y="319" font-size="14" fill="#FFFFFF" text-anchor="end" font-weight="bold" dominant-baseline="middle" >DC / RS</text>
+<circle cx="388" cy="355" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="374" y="355" font-size="14" fill="#FFFFFF" text-anchor="end" font-weight="bold" dominant-baseline="middle" >SDI (MOSI)</text>
+<circle cx="388" cy="391" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="374" y="391" font-size="14" fill="#FFFFFF" text-anchor="end" font-weight="bold" dominant-baseline="middle" >SCK</text>
+<circle cx="388" cy="427" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="374" y="427" font-size="14" fill="#FFFFFF" text-anchor="end" font-weight="bold" dominant-baseline="middle" >LED</text>
+<circle cx="388" cy="463" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="374" y="463" font-size="14" fill="#FFFFFF" text-anchor="end" font-weight="bold" dominant-baseline="middle" >SDO (MISO)</text>
+<circle cx="388" cy="499" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="374" y="499" font-size="14" fill="#FFFFFF" text-anchor="end" font-weight="bold" dominant-baseline="middle" >T_CLK</text>
+<circle cx="388" cy="535" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="374" y="535" font-size="14" fill="#FFFFFF" text-anchor="end" font-weight="bold" dominant-baseline="middle" >T_CS</text>
+<circle cx="388" cy="571" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="374" y="571" font-size="14" fill="#FFFFFF" text-anchor="end" font-weight="bold" dominant-baseline="middle" >T_DIN</text>
+<circle cx="388" cy="607" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="374" y="607" font-size="14" fill="#FFFFFF" text-anchor="end" font-weight="bold" dominant-baseline="middle" >T_DO</text>
+<circle cx="388" cy="643" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="374" y="643" font-size="14" fill="#FFFFFF" text-anchor="end" font-weight="bold" dominant-baseline="middle" >T_IRQ</text>
+<rect x="404" y="162" width="39.599999999999994" height="26" rx="13" fill="#DC2626"/>
+<text x="423.8" y="176" font-size="14" fill="#FFFFFF" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >3V3</text>
+<rect x="404" y="198" width="39.599999999999994" height="26" rx="13" fill="#111827"/>
+<text x="423.8" y="212" font-size="14" fill="#FFFFFF" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >GND</text>
+<rect x="1040" y="130" width="300" height="980" rx="14" fill="#111827"/>
+<rect x="1138" y="142" width="104" height="238" rx="6" fill="#9CA3AF"/>
+<rect x="1146" y="194" width="88" height="178" rx="4" fill="#D1D5DB"/>
+<path d="M1150 154 h80 v14 h-70 v12 h70" fill="none" stroke="#374151" stroke-width="3"/>
+<text x="1190" y="218" font-size="14" fill="#111827" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >ESP32-S3</text>
+<text x="1190" y="245" font-size="14" fill="#111827" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >WROOM-1</text>
+<text x="1190" y="272" font-size="14" fill="#111827" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >N16R8</text>
+<text x="1190" y="299" font-size="12" fill="#111827" text-anchor="middle" font-weight="normal" dominant-baseline="middle" ></text>
+<text x="1190" y="326" font-size="12" fill="#111827" text-anchor="middle" font-weight="normal" dominant-baseline="middle" >16 MB flash</text>
+<text x="1190" y="353" font-size="12" fill="#111827" text-anchor="middle" font-weight="normal" dominant-baseline="middle" >8 MB PSRAM</text>
+<rect x="1138" y="985" width="40" height="34" rx="6" fill="#374151"/>
+<circle cx="1158" cy="1002" r="10" fill="#E5E7EB"/>
+<text x="1158" y="1034" font-size="12" fill="#E5E7EB" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >BOOT</text>
+<rect x="1202" y="985" width="40" height="34" rx="6" fill="#374151"/>
+<circle cx="1222" cy="1002" r="10" fill="#E5E7EB"/>
+<text x="1222" y="1034" font-size="12" fill="#E5E7EB" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >RST</text>
+<rect x="1124" y="1098" width="52" height="26" rx="8" fill="#9CA3AF" stroke="#4B5563" stroke-width="2"/>
+<text x="1150" y="1140" font-size="13" fill="#475569" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >USB</text>
+<rect x="1204" y="1098" width="52" height="26" rx="8" fill="#9CA3AF" stroke="#4B5563" stroke-width="2"/>
+<text x="1230" y="1140" font-size="13" fill="#475569" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >COM</text>
+<text x="1190" y="1162" font-size="13" fill="#64748B" text-anchor="middle" font-weight="normal" dominant-baseline="middle" >USB-C ports (either one for upload)</text>
+<circle cx="1056" cy="205" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<rect x="1070" y="192" width="39.599999999999994" height="26" rx="13" fill="#DC2626"/>
+<text x="1089.8" y="206" font-size="14" fill="#FFFFFF" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >3V3</text>
+<circle cx="1056" cy="245" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<rect x="1070" y="232" width="39.599999999999994" height="26" rx="13" fill="#DC2626"/>
+<text x="1089.8" y="246" font-size="14" fill="#FFFFFF" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >3V3</text>
+<circle cx="1056" cy="285" r="7" fill="#6B7280" stroke="#1F2937" stroke-width="2"/>
+<text x="1072" y="285" font-size="14" fill="#6B7280" text-anchor="start" font-weight="normal" dominant-baseline="middle" >RST</text>
+<circle cx="1056" cy="325" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="1072" y="325" font-size="14" fill="#FFFFFF" text-anchor="start" font-weight="bold" dominant-baseline="middle" >GPIO 4</text>
+<circle cx="1056" cy="365" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="1072" y="365" font-size="14" fill="#FFFFFF" text-anchor="start" font-weight="bold" dominant-baseline="middle" >GPIO 5</text>
+<circle cx="1056" cy="405" r="7" fill="#6B7280" stroke="#1F2937" stroke-width="2"/>
+<text x="1072" y="405" font-size="14" fill="#6B7280" text-anchor="start" font-weight="normal" dominant-baseline="middle" >GPIO 6</text>
+<circle cx="1056" cy="445" r="7" fill="#6B7280" stroke="#1F2937" stroke-width="2"/>
+<text x="1072" y="445" font-size="14" fill="#6B7280" text-anchor="start" font-weight="normal" dominant-baseline="middle" >GPIO 7</text>
+<circle cx="1056" cy="485" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="1072" y="485" font-size="14" fill="#FFFFFF" text-anchor="start" font-weight="bold" dominant-baseline="middle" >GPIO 15</text>
+<circle cx="1056" cy="525" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="1072" y="525" font-size="14" fill="#FFFFFF" text-anchor="start" font-weight="bold" dominant-baseline="middle" >GPIO 16</text>
+<circle cx="1056" cy="565" r="7" fill="#6B7280" stroke="#1F2937" stroke-width="2"/>
+<text x="1072" y="565" font-size="14" fill="#6B7280" text-anchor="start" font-weight="normal" dominant-baseline="middle" >GPIO 17</text>
+<circle cx="1056" cy="605" r="7" fill="#6B7280" stroke="#1F2937" stroke-width="2"/>
+<text x="1072" y="605" font-size="14" fill="#6B7280" text-anchor="start" font-weight="normal" dominant-baseline="middle" >GPIO 18</text>
+<circle cx="1056" cy="645" r="7" fill="#6B7280" stroke="#1F2937" stroke-width="2"/>
+<text x="1072" y="645" font-size="14" fill="#6B7280" text-anchor="start" font-weight="normal" dominant-baseline="middle" >GPIO 8</text>
+<circle cx="1056" cy="685" r="7" fill="#6B7280" stroke="#1F2937" stroke-width="2"/>
+<text x="1072" y="685" font-size="14" fill="#6B7280" text-anchor="start" font-weight="normal" dominant-baseline="middle" >GPIO 3</text>
+<circle cx="1056" cy="725" r="7" fill="#6B7280" stroke="#1F2937" stroke-width="2"/>
+<text x="1072" y="725" font-size="14" fill="#6B7280" text-anchor="start" font-weight="normal" dominant-baseline="middle" >GPIO 46</text>
+<circle cx="1056" cy="765" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="1072" y="765" font-size="14" fill="#FFFFFF" text-anchor="start" font-weight="bold" dominant-baseline="middle" >GPIO 9</text>
+<circle cx="1056" cy="805" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="1072" y="805" font-size="14" fill="#FFFFFF" text-anchor="start" font-weight="bold" dominant-baseline="middle" >GPIO 10</text>
+<circle cx="1056" cy="845" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="1072" y="845" font-size="14" fill="#FFFFFF" text-anchor="start" font-weight="bold" dominant-baseline="middle" >GPIO 11</text>
+<circle cx="1056" cy="885" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="1072" y="885" font-size="14" fill="#FFFFFF" text-anchor="start" font-weight="bold" dominant-baseline="middle" >GPIO 12</text>
+<circle cx="1056" cy="925" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="1072" y="925" font-size="14" fill="#FFFFFF" text-anchor="start" font-weight="bold" dominant-baseline="middle" >GPIO 13</text>
+<circle cx="1056" cy="965" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="1072" y="965" font-size="14" fill="#FFFFFF" text-anchor="start" font-weight="bold" dominant-baseline="middle" >GPIO 14</text>
+<circle cx="1056" cy="1005" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<rect x="1070" y="992" width="30.4" height="26" rx="13" fill="#EA580C"/>
+<text x="1085.2" y="1006" font-size="14" fill="#FFFFFF" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >5V</text>
+<circle cx="1056" cy="1045" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<rect x="1070" y="1032" width="39.599999999999994" height="26" rx="13" fill="#111827"/>
+<text x="1089.8" y="1046" font-size="14" fill="#FFFFFF" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >GND</text>
+<circle cx="1324" cy="205" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<rect x="1270.4" y="192" width="39.599999999999994" height="26" rx="13" fill="#111827"/>
+<text x="1290.2" y="206" font-size="14" fill="#FFFFFF" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >GND</text>
+<circle cx="1324" cy="245" r="7" fill="#6B7280" stroke="#1F2937" stroke-width="2"/>
+<text x="1308" y="245" font-size="14" fill="#6B7280" text-anchor="end" font-weight="normal" dominant-baseline="middle" >TX</text>
+<circle cx="1324" cy="285" r="7" fill="#6B7280" stroke="#1F2937" stroke-width="2"/>
+<text x="1308" y="285" font-size="14" fill="#6B7280" text-anchor="end" font-weight="normal" dominant-baseline="middle" >RX</text>
+<circle cx="1324" cy="325" r="7" fill="#6B7280" stroke="#1F2937" stroke-width="2"/>
+<text x="1308" y="325" font-size="14" fill="#6B7280" text-anchor="end" font-weight="normal" dominant-baseline="middle" >GPIO 1</text>
+<circle cx="1324" cy="365" r="7" fill="#6B7280" stroke="#1F2937" stroke-width="2"/>
+<text x="1308" y="365" font-size="14" fill="#6B7280" text-anchor="end" font-weight="normal" dominant-baseline="middle" >GPIO 2</text>
+<circle cx="1324" cy="405" r="7" fill="#6B7280" stroke="#1F2937" stroke-width="2"/>
+<text x="1308" y="405" font-size="14" fill="#6B7280" text-anchor="end" font-weight="normal" dominant-baseline="middle" >GPIO 42</text>
+<circle cx="1324" cy="445" r="7" fill="#6B7280" stroke="#1F2937" stroke-width="2"/>
+<text x="1308" y="445" font-size="14" fill="#6B7280" text-anchor="end" font-weight="normal" dominant-baseline="middle" >GPIO 41</text>
+<circle cx="1324" cy="485" r="7" fill="#6B7280" stroke="#1F2937" stroke-width="2"/>
+<text x="1308" y="485" font-size="14" fill="#6B7280" text-anchor="end" font-weight="normal" dominant-baseline="middle" >GPIO 40</text>
+<circle cx="1324" cy="525" r="7" fill="#6B7280" stroke="#1F2937" stroke-width="2"/>
+<text x="1308" y="525" font-size="14" fill="#6B7280" text-anchor="end" font-weight="normal" dominant-baseline="middle" >GPIO 39</text>
+<circle cx="1324" cy="565" r="7" fill="#6B7280" stroke="#1F2937" stroke-width="2"/>
+<text x="1308" y="565" font-size="14" fill="#6B7280" text-anchor="end" font-weight="normal" dominant-baseline="middle" >GPIO 38</text>
+<circle cx="1324" cy="605" r="7" fill="#6B7280" stroke="#1F2937" stroke-width="2"/>
+<text x="1308" y="605" font-size="14" fill="#6B7280" text-anchor="end" font-weight="normal" dominant-baseline="middle" >GPIO 37</text>
+<circle cx="1324" cy="645" r="7" fill="#6B7280" stroke="#1F2937" stroke-width="2"/>
+<text x="1308" y="645" font-size="14" fill="#6B7280" text-anchor="end" font-weight="normal" dominant-baseline="middle" >GPIO 36</text>
+<circle cx="1324" cy="685" r="7" fill="#6B7280" stroke="#1F2937" stroke-width="2"/>
+<text x="1308" y="685" font-size="14" fill="#6B7280" text-anchor="end" font-weight="normal" dominant-baseline="middle" >GPIO 35</text>
+<circle cx="1324" cy="725" r="7" fill="#6B7280" stroke="#1F2937" stroke-width="2"/>
+<text x="1308" y="725" font-size="14" fill="#6B7280" text-anchor="end" font-weight="normal" dominant-baseline="middle" >GPIO 0</text>
+<circle cx="1324" cy="765" r="7" fill="#6B7280" stroke="#1F2937" stroke-width="2"/>
+<text x="1308" y="765" font-size="14" fill="#6B7280" text-anchor="end" font-weight="normal" dominant-baseline="middle" >GPIO 45</text>
+<circle cx="1324" cy="805" r="7" fill="#6B7280" stroke="#1F2937" stroke-width="2"/>
+<text x="1308" y="805" font-size="14" fill="#6B7280" text-anchor="end" font-weight="normal" dominant-baseline="middle" >GPIO 48</text>
+<circle cx="1324" cy="845" r="7" fill="#6B7280" stroke="#1F2937" stroke-width="2"/>
+<text x="1308" y="845" font-size="14" fill="#6B7280" text-anchor="end" font-weight="normal" dominant-baseline="middle" >GPIO 47</text>
+<circle cx="1324" cy="885" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="1308" y="885" font-size="14" fill="#FFFFFF" text-anchor="end" font-weight="bold" dominant-baseline="middle" >GPIO 21</text>
+<circle cx="1324" cy="925" r="7" fill="#6B7280" stroke="#1F2937" stroke-width="2"/>
+<text x="1308" y="925" font-size="14" fill="#6B7280" text-anchor="end" font-weight="normal" dominant-baseline="middle" >GPIO 20</text>
+<circle cx="1324" cy="965" r="7" fill="#6B7280" stroke="#1F2937" stroke-width="2"/>
+<text x="1308" y="965" font-size="14" fill="#6B7280" text-anchor="end" font-weight="normal" dominant-baseline="middle" >GPIO 19</text>
+<circle cx="1324" cy="1005" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<rect x="1270.4" y="992" width="39.599999999999994" height="26" rx="13" fill="#111827"/>
+<text x="1290.2" y="1006" font-size="14" fill="#FFFFFF" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >GND</text>
+<circle cx="1324" cy="1045" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<rect x="1270.4" y="1032" width="39.599999999999994" height="26" rx="13" fill="#111827"/>
+<text x="1290.2" y="1046" font-size="14" fill="#FFFFFF" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >GND</text>
+<text x="1128" y="405" font-size="12" fill="#F59E0B" text-anchor="start" font-weight="bold" dominant-baseline="middle" >leave free</text>
+<text x="1240" y="685" font-size="11" fill="#F59E0B" text-anchor="end" font-weight="normal" dominant-baseline="middle" >PSRAM</text>
+<text x="1240" y="645" font-size="11" fill="#F59E0B" text-anchor="end" font-weight="normal" dominant-baseline="middle" >PSRAM</text>
+<text x="1240" y="605" font-size="11" fill="#F59E0B" text-anchor="end" font-weight="normal" dominant-baseline="middle" >PSRAM</text>
+<polyline points="388,463 450,463 450,925 1056,925" fill="none" stroke="#FFFFFF" stroke-width="7.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="388,463 450,463 450,925 1056,925" fill="none" stroke="#795548" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1034" y="912" font-size="12" fill="#795548" text-anchor="end" font-weight="bold" dominant-baseline="middle" >SDO + T_DO</text>
+<polyline points="388,427 512,427 512,1205 1372,1205 1372,885 1324,885" fill="none" stroke="#FFFFFF" stroke-width="7.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="388,427 512,427 512,1205 1372,1205 1372,885 1324,885" fill="none" stroke="#43A047" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1380" y="871" font-size="12" fill="#43A047" text-anchor="start" font-weight="bold" dominant-baseline="middle" >screen LED</text>
+<polyline points="388,391 574,391 574,885 1056,885" fill="none" stroke="#FFFFFF" stroke-width="7.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="388,391 574,391 574,885 1056,885" fill="none" stroke="#C79100" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1034" y="872" font-size="12" fill="#C79100" text-anchor="end" font-weight="bold" dominant-baseline="middle" >SCK + T_CLK</text>
+<polyline points="388,355 636,355 636,845 1056,845" fill="none" stroke="#FFFFFF" stroke-width="7.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="388,355 636,355 636,845 1056,845" fill="none" stroke="#F4511E" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1034" y="832" font-size="12" fill="#F4511E" text-anchor="end" font-weight="bold" dominant-baseline="middle" >SDI + T_DIN</text>
+<polyline points="388,283 698,283 698,965 1056,965" fill="none" stroke="#FFFFFF" stroke-width="7.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="388,283 698,283 698,965 1056,965" fill="none" stroke="#8E24AA" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1034" y="952" font-size="12" fill="#8E24AA" text-anchor="end" font-weight="bold" dominant-baseline="middle" >screen RESET</text>
+<polyline points="388,247 760,247 760,805 1056,805" fill="none" stroke="#FFFFFF" stroke-width="7.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="388,247 760,247 760,805 1056,805" fill="none" stroke="#1E88E5" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1034" y="792" font-size="12" fill="#1E88E5" text-anchor="end" font-weight="bold" dominant-baseline="middle" >screen CS</text>
+<polyline points="388,319 822,319 822,765 1056,765" fill="none" stroke="#FFFFFF" stroke-width="7.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="388,319 822,319 822,765 1056,765" fill="none" stroke="#00897B" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1034" y="752" font-size="12" fill="#00897B" text-anchor="end" font-weight="bold" dominant-baseline="middle" >screen DC</text>
+<polyline points="388,535 884,535 884,485 1056,485" fill="none" stroke="#FFFFFF" stroke-width="7.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="388,535 884,535 884,485 1056,485" fill="none" stroke="#D81B60" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1034" y="472" font-size="12" fill="#D81B60" text-anchor="end" font-weight="bold" dominant-baseline="middle" >touch T_CS</text>
+<polyline points="388,643 946,643 946,525 1056,525" fill="none" stroke="#FFFFFF" stroke-width="7.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="388,643 946,643 946,525 1056,525" fill="none" stroke="#283593" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1034" y="512" font-size="12" fill="#283593" text-anchor="end" font-weight="bold" dominant-baseline="middle" >touch T_IRQ</text>
+<polyline points="388,571 636,571" fill="none" stroke="#FFFFFF" stroke-width="7.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="388,571 636,571" fill="none" stroke="#F4511E" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="636" cy="571" r="7" fill="#F4511E" stroke="#FFFFFF" stroke-width="2"/>
+<polyline points="388,499 574,499" fill="none" stroke="#FFFFFF" stroke-width="7.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="388,499 574,499" fill="none" stroke="#C79100" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="574" cy="499" r="7" fill="#C79100" stroke="#FFFFFF" stroke-width="2"/>
+<polyline points="388,607 450,607" fill="none" stroke="#FFFFFF" stroke-width="7.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="388,607 450,607" fill="none" stroke="#795548" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="450" cy="607" r="7" fill="#795548" stroke="#FFFFFF" stroke-width="2"/>
+<circle cx="388" cy="175" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<circle cx="388" cy="211" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<circle cx="388" cy="247" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<circle cx="388" cy="283" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<circle cx="388" cy="319" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<circle cx="388" cy="355" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<circle cx="388" cy="391" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<circle cx="388" cy="427" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<circle cx="388" cy="463" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<circle cx="388" cy="499" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<circle cx="388" cy="535" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<circle cx="388" cy="571" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<circle cx="388" cy="607" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<circle cx="388" cy="643" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<rect x="1500" y="140" width="330" height="205" rx="14" fill="#5B21B6"/>
+<circle cx="1760" cy="240" r="44" fill="#1F2937" stroke="#A78BFA" stroke-width="5"/>
+<text x="1760" y="240" font-size="15" fill="#E5E7EB" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >MIC</text>
+<text x="1760" y="312" font-size="15" fill="#EDE9FE" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >MAX9814</text>
+<circle cx="1514" cy="180" r="7" fill="#6B7280" stroke="#1F2937" stroke-width="2"/>
+<text x="1530" y="180" font-size="14" fill="#FFFFFF" text-anchor="start" font-weight="bold" dominant-baseline="middle" >AR</text>
+<text x="1586" y="180" font-size="12" fill="#C4B5FD" text-anchor="start" font-weight="normal" dominant-baseline="middle" >not connected</text>
+<circle cx="1514" cy="216" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="1530" y="216" font-size="14" fill="#FFFFFF" text-anchor="start" font-weight="bold" dominant-baseline="middle" >OUT</text>
+<circle cx="1514" cy="252" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="1530" y="252" font-size="14" fill="#FFFFFF" text-anchor="start" font-weight="bold" dominant-baseline="middle" >GAIN</text>
+<rect x="1586" y="239" width="39.599999999999994" height="26" rx="13" fill="#111827"/>
+<text x="1605.8" y="253" font-size="14" fill="#FFFFFF" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >GND</text>
+<circle cx="1514" cy="288" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="1530" y="288" font-size="14" fill="#FFFFFF" text-anchor="start" font-weight="bold" dominant-baseline="middle" >VDD</text>
+<rect x="1586" y="275" width="39.599999999999994" height="26" rx="13" fill="#DC2626"/>
+<text x="1605.8" y="289" font-size="14" fill="#FFFFFF" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >3V3</text>
+<circle cx="1514" cy="324" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="1530" y="324" font-size="14" fill="#FFFFFF" text-anchor="start" font-weight="bold" dominant-baseline="middle" >GND</text>
+<rect x="1586" y="311" width="39.599999999999994" height="26" rx="13" fill="#111827"/>
+<text x="1605.8" y="325" font-size="14" fill="#FFFFFF" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >GND</text>
+<polyline points="1056,325 1022,325 1022,116 1410,116 1410,216 1514,216" fill="none" stroke="#FFFFFF" stroke-width="7.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1056,325 1022,325 1022,116 1410,116 1410,216 1514,216" fill="none" stroke="#00ACC1" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1056,365 1006,365 1006,100 1450,100 1450,760 1490,760" fill="none" stroke="#FFFFFF" stroke-width="7.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1056,365 1006,365 1006,100 1450,100 1450,760 1490,760" fill="none" stroke="#546E7A" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1456" y="400" font-size="13" fill="#546E7A" text-anchor="start" font-weight="bold" dominant-baseline="middle" >GPIO 5  →  sound</text>
+<text x="1456" y="418" font-size="12" fill="#546E7A" text-anchor="start" font-weight="normal" dominant-baseline="middle" >(through the filter)</text>
+<circle cx="1514" cy="216" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<circle cx="1056" cy="325" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<circle cx="1056" cy="365" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<rect x="1490" y="747" width="70" height="26" rx="4" fill="#F5DEB3" stroke="#78350F" stroke-width="2"/>
+<rect x="1504" y="747" width="6" height="26" fill="#78350F"/>
+<rect x="1516" y="747" width="6" height="26" fill="#111827"/>
+<rect x="1528" y="747" width="6" height="26" fill="#DC2626"/>
+<text x="1525" y="730" font-size="15" fill="#0F172A" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >1 kΩ</text>
+<polyline points="1560,760 1600,760" fill="none" stroke="#FFFFFF" stroke-width="7.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1560,760 1600,760" fill="none" stroke="#546E7A" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1600" cy="760" r="7" fill="#546E7A" stroke="#FFFFFF" stroke-width="2"/>
+<polyline points="1600,760 1628,760" fill="none" stroke="#FFFFFF" stroke-width="7.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1600,760 1628,760" fill="none" stroke="#546E7A" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="1630" y1="742" x2="1630" y2="778" stroke="#0F172A" stroke-width="5"/>
+<line x1="1642" y1="742" x2="1642" y2="778" stroke="#0F172A" stroke-width="5"/>
+<text x="1636" y="728" font-size="15" fill="#0F172A" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >1 µF</text>
+<polyline points="1644,760 1712,760" fill="none" stroke="#FFFFFF" stroke-width="7.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1644,760 1712,760" fill="none" stroke="#546E7A" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1600,760 1600,794" fill="none" stroke="#FFFFFF" stroke-width="7.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1600,760 1600,794" fill="none" stroke="#546E7A" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="1582" y1="796" x2="1618" y2="796" stroke="#0F172A" stroke-width="5"/>
+<line x1="1582" y1="808" x2="1618" y2="808" stroke="#0F172A" stroke-width="5"/>
+<text x="1626" y="802" font-size="15" fill="#0F172A" text-anchor="start" font-weight="bold" dominant-baseline="middle" >22 nF</text>
+<line x1="1600" y1="810" x2="1600" y2="834" stroke="#111827" stroke-width="4"/>
+<rect x="1600" y="835" width="39.599999999999994" height="26" rx="13" fill="#111827"/>
+<text x="1619.8" y="849" font-size="14" fill="#FFFFFF" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >GND</text>
+<rect x="1712" y="690" width="158" height="270" rx="14" fill="#15803D"/>
+<text x="1791.0" y="714" font-size="16" fill="#FFFFFF" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >PAM8403</text>
+<text x="1791.0" y="734" font-size="13" fill="#DCFCE7" text-anchor="middle" font-weight="normal" dominant-baseline="middle" >amplifier</text>
+<circle cx="1726" cy="760" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="1742" y="760" font-size="14" fill="#FFFFFF" text-anchor="start" font-weight="bold" dominant-baseline="middle" >L-IN</text>
+<circle cx="1726" cy="800" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="1742" y="800" font-size="14" fill="#FFFFFF" text-anchor="start" font-weight="bold" dominant-baseline="middle" >GND</text>
+<rect x="1790" y="787" width="39.599999999999994" height="26" rx="13" fill="#111827"/>
+<text x="1809.8" y="801" font-size="14" fill="#FFFFFF" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >GND</text>
+<circle cx="1726" cy="840" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="1742" y="840" font-size="14" fill="#FFFFFF" text-anchor="start" font-weight="bold" dominant-baseline="middle" >5V</text>
+<rect x="1790" y="827" width="30.4" height="26" rx="13" fill="#EA580C"/>
+<text x="1805.2" y="841" font-size="14" fill="#FFFFFF" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >5V</text>
+<circle cx="1726" cy="880" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="1742" y="880" font-size="14" fill="#FFFFFF" text-anchor="start" font-weight="bold" dominant-baseline="middle" >GND</text>
+<rect x="1790" y="867" width="39.599999999999994" height="26" rx="13" fill="#111827"/>
+<text x="1809.8" y="881" font-size="14" fill="#FFFFFF" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >GND</text>
+<circle cx="1762" cy="942" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="1762" y="920" font-size="14" fill="#FFFFFF" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >L+</text>
+<circle cx="1834" cy="942" r="7" fill="#E2B714" stroke="#1F2937" stroke-width="2"/>
+<text x="1834" y="920" font-size="14" fill="#FFFFFF" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >L−</text>
+<polyline points="1762,942 1762,1010" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1762,942 1762,1010" fill="none" stroke="#DC2626" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1834,942 1834,1010" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1834,942 1834,1010" fill="none" stroke="#111827" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1798" cy="1070" r="58" fill="#1F2937" stroke="#9CA3AF" stroke-width="5"/>
+<circle cx="1798" cy="1070" r="24" fill="#4B5563"/>
+<text x="1798" y="1148" font-size="14" fill="#0F172A" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >Speaker 3 W, 4 or 8 Ω</text>
+<text x="1880" y="1172" font-size="13" fill="#B91C1C" text-anchor="end" font-weight="bold" dominant-baseline="middle" >Never connect a speaker wire to GND.</text>
+<text x="1880" y="1196" font-size="13" fill="#475569" text-anchor="end" font-weight="normal" dominant-baseline="middle" >Hum when loud? 220 to 470 µF across the amp's 5V and GND.</text>
+<rect x="40" y="730" width="392" height="470" rx="14" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="2"/>
+<text x="60" y="762" font-size="20" fill="#0F172A" text-anchor="start" font-weight="bold" dominant-baseline="middle" >How to read it</text>
+<rect x="60" y="789" width="39.599999999999994" height="26" rx="13" fill="#DC2626"/>
+<text x="79.8" y="803" font-size="14" fill="#FFFFFF" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >3V3</text>
+<text x="122" y="802" font-size="15" fill="#0F172A" text-anchor="start" font-weight="normal" dominant-baseline="middle" >to a 3V3 pin of the ESP32</text>
+<rect x="60" y="827" width="30.4" height="26" rx="13" fill="#EA580C"/>
+<text x="75.2" y="841" font-size="14" fill="#FFFFFF" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >5V</text>
+<text x="122" y="840" font-size="15" fill="#0F172A" text-anchor="start" font-weight="normal" dominant-baseline="middle" >to the 5V pin of the ESP32</text>
+<rect x="60" y="865" width="39.599999999999994" height="26" rx="13" fill="#111827"/>
+<text x="79.8" y="879" font-size="14" fill="#FFFFFF" text-anchor="middle" font-weight="bold" dominant-baseline="middle" >GND</text>
+<text x="122" y="878" font-size="15" fill="#0F172A" text-anchor="start" font-weight="normal" dominant-baseline="middle" >to any GND pin (all GNDs together)</text>
+<circle cx="80" cy="916" r="7" fill="#F4511E" stroke="#FFFFFF" stroke-width="2"/>
+<text x="122" y="916" font-size="15" fill="#0F172A" text-anchor="start" font-weight="normal" dominant-baseline="middle" >two wires on one ESP32 pin</text>
+<line x1="62" y1="954" x2="98" y2="954" stroke="#1E88E5" stroke-width="4"/>
+<line x1="80" y1="938" x2="80" y2="970" stroke="#8E24AA" stroke-width="4"/>
+<text x="122" y="954" font-size="15" fill="#0F172A" text-anchor="start" font-weight="normal" dominant-baseline="middle" >crossing without a dot: not joined</text>
+<text x="60" y="996" font-size="14" fill="#334155" text-anchor="start" font-weight="normal" dominant-baseline="middle" >• Unplug the USB cable while you wire.</text>
+<text x="60" y="1020" font-size="14" fill="#334155" text-anchor="start" font-weight="normal" dominant-baseline="middle" >• Follow the pin names printed on your board:</text>
+<text x="74" y="1044" font-size="14" fill="#334155" text-anchor="start" font-weight="normal" dominant-baseline="middle" >some boards order the pins differently.</text>
+<text x="60" y="1068" font-size="14" fill="#334155" text-anchor="start" font-weight="normal" dominant-baseline="middle" >• T_DIN, T_CLK and T_DO share the wire</text>
+<text x="74" y="1092" font-size="14" fill="#334155" text-anchor="start" font-weight="normal" dominant-baseline="middle" >of SDI, SCK and SDO.</text>
+<text x="60" y="1116" font-size="14" fill="#334155" text-anchor="start" font-weight="normal" dominant-baseline="middle" >• GPIO 6: leave free. GPIO 35, 36, 37: PSRAM.</text>
+<text x="60" y="1140" font-size="14" fill="#334155" text-anchor="start" font-weight="normal" dominant-baseline="middle" >• MAX4466 mic: VCC 3V3, GND, OUT to GPIO 4.</text>
+<text x="60" y="1164" font-size="14" fill="#334155" text-anchor="start" font-weight="normal" dominant-baseline="middle" >• Screen VCC: 3V3 (5V only if it has a regulator).</text>
+</svg>

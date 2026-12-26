@@ -10,5 +10,13 @@
   "scripts": {
     "start": "node src/telegram-bot.js",
     "test": "node --test"
+  },
+  "dependencies": {
+    "@astryxdesign/core": "^0.7.36",
+    "@astryxdesign/theme-neutral": "^0.7.36",
+    "@stylexjs/stylex": "^0.19.2"
+  },
+  "devDependencies": {
+    "@astryxdesign/cli": "^0.7.36"
   }
 }
