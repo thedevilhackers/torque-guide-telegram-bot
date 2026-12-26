@@ -28,6 +28,10 @@ Better sound, no filter: an **INMP441** I2S microphone and a **MAX98357A** I2S a
 
 ## Wiring (the defaults in `config.h`)
 
+![Wiring diagram](docs/wiring.png)
+
+The same picture as a printable SVG: [`docs/wiring.svg`](docs/wiring.svg) (drawn by `docs/make_wiring.py`). The tables below say the same.
+
 **Screen and touch** (they share the SPI bus):
 
 | Screen pin | ESP32-S3 |
