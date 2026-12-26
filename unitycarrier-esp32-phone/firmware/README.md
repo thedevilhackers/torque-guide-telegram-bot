@@ -7,6 +7,7 @@ Built from this folder's code with the default `config.h` (2.4" ILI9341 + XPT204
 | `UnityPhone-N16R8-full.bin` | the first install over USB (bootloader, partition table and phone in one file) | `0x0` |
 | `UnityPhone-N16R8-full-slow-screen.bin` | the same with the screen at 16 MHz instead of 40 MHz: try it if the screen flickers or stays blank with long jumper wires | `0x0` |
 | `UnityPhone-N16R8-full-reset-gpio7.bin` | screen **RESET on GPIO 7** instead of GPIO 14 (for a board whose GPIO 14 is damaged), screen at 27 MHz | `0x0` |
+| `ScreenTest-N16R8-full.bin` | screen test (`test/ScreenTest`): checks each screen wire, blinks the backlight, reads the screen chip's ID and fills it red, green, blue, white; the report is on the Serial Monitor at 115200. Screen RESET on GPIO 7 | `0x0` |
 | `UnityPhone-N16R8-update.bin` | later updates from the phone's setup page (**Firmware update**) | — |
 
 **Flash from Chrome or Edge, no Arduino IDE needed:** open https://espressif.github.io/esptool-js/, plug in the board, Baudrate 921600, **Connect**, pick the port, Flash Address `0x0`, choose `UnityPhone-N16R8-full.bin`, **Program**. When it says done, press **RESET** on the board.
