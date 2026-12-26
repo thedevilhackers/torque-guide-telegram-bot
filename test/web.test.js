@@ -136,8 +136,8 @@ test("local search: city pages, questions, areas served and the founder", async 
   const jsonLd = (html) => [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/g)].map((match) => JSON.parse(match[1]));
 
   const home = (await request("/")).data.toString();
-  assert.match(home, /<title>Car Tuning &amp; ECU Remapping in Ranchi/);
-  assert.match(home, /<meta name="description" content="[^"]*Ranchi[^"]*Kolkata, Shillong/);
+  assert.match(home, /<title>Unity Performance: Car Tuning &amp; ECU Remapping, Ranchi<\/title>/);
+  assert.match(home, /<meta name="description" content="[^"]*Ranchi, Jharkhand[^"]*ethanol/);
   for (const path of ["/car-tuning-ranchi", "/car-tuning-kolkata", "/car-tuning-shillong"]) assert.match(home, new RegExp(`href="${path}"`), `home links to ${path}`);
   const [business, faq] = jsonLd(home);
   assert.equal(business["@type"], "AutoRepair");
@@ -568,7 +568,7 @@ test("public pages and APIs", async (t) => {
   const home = await request("/");
   assert.equal(home.status, 200);
   assert.match(home.headers.get("content-security-policy"), /script-src 'self'/);
-  assert.match(home.data.toString(), /<title>[^<]*Unity Performance<\/title>/);
+  assert.match(home.data.toString(), /<title>Unity Performance[^<]*<\/title>/);
   assert.equal((await request("/shop")).status, 200);
   assert.equal((await request("/admin")).status, 200);
   assert.equal((await request("/..%2Fpackage.json")).status, 404);

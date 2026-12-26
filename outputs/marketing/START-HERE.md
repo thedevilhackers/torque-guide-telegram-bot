@@ -12,6 +12,7 @@ Everything below is built into your website. Once each part is switched on, it r
 | **Google Search ads** | Shows your ads only to people in Ranchi searching for tuning, their car, or ceramic coating. | `GOOGLE-ADS-KIT.md` |
 | **Partners** | Dealers, accessory shops, tyre shops and car clubs send customers for ₹500 per tune, tracked by Refer & earn. | `PARTNER-KIT.md` |
 | **Automatic routine** | A to-do list on Telegram every morning (chats waiting, enquiries to call, today's visits and posts, reviews to ask for) and a numbers report every Monday. One WhatsApp follow-up a day later to customers who looked at a car but didn't book. Festival posts that schedule themselves. **Admin → Growth** shows it all, and ticks the setup steps as you finish them. | `AUTOMATIC-ROUTINE.md` |
+| **SEO: found on Google** | 10 service pages, a Jharkhand page and 5 city pages, an all-India ethanol tuning page, 13 guides and an About page, each with the structured data Google reads. Every page is in the sitemap, and `/llms.txt` is there for AI assistants. | `SEO-PLAYBOOK.md`: Search Console, Google Business Profile, reviews, listings and links |
 
 ## The order to do it in
 

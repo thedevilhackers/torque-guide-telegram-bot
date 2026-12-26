@@ -3409,3 +3409,83 @@ body.theme-light .nav {
 .prose a {
   color: var(--link);
 }
+
+/* ---------- Content pages (services, areas, guides, about) ---------- */
+
+.content-meta {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.content-body h2 {
+  margin-top: 36px;
+}
+
+.content-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.content-steps li {
+  position: relative;
+  padding: 0 0 14px 44px;
+  counter-increment: step;
+}
+
+.content-steps li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: -2px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.content-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 14px;
+}
+
+.content-gallery figure {
+  margin: 0;
+}
+
+.content-gallery img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.content-gallery figcaption {
+  margin-top: 8px;
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+.content-cards {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+}
+
+.content-cards h3 a {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.content-cards h3 a:hover {
+  color: var(--link);
+}

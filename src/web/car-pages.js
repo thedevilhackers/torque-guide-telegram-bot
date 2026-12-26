@@ -3,7 +3,7 @@ import { ecuById } from "../catalog.js";
 import { settings } from "../db.js";
 import { availableStages, brandsWithVehicles, getVehicle, stageFigures, stageGain, vehicleEntries } from "../vehicles.js";
 import { siteOrigin } from "./pages.js";
-import { business, faqData, jsonLd } from "./seo.js";
+import { business, faqData, jsonLd, verificationTags } from "./seo.js";
 
 // One page per car in the database (/tuning/toyota-fortuner-28), plus a list of them all (/tuning).
 // People search for their own car ("fortuner remap ranchi"), so each page answers that search with
@@ -48,8 +48,8 @@ function whatsappLink(text) {
   return number ? `https://wa.me/${number}?text=${encodeURIComponent(text)}` : "";
 }
 
-function fill(values) {
-  return TEMPLATE.replace(/\{\{(\w+)\}\}/g, (match, key) => (key in values ? values[key] : match));
+export function fill(values) {
+  return TEMPLATE.replace(/\{\{(\w+)\}\}/g, (match, key) => (key in values ? values[key] : match)).replace("</head>", () => `${verificationTags()}\n</head>`);
 }
 
 function breadcrumbs(origin, trail) {
@@ -141,8 +141,15 @@ export function renderCarPage(req, slug) {
 
   // Search results show about 60–70 characters, so the business name is left off long titles.
   const headline = `${label} ECU Tuning in Ranchi: ${vehicle.stock.hp} → ${s1.hp} hp`;
-  const title = headline.length + settings().businessName.length + 3 <= 70 ? `${headline} · ${settings().businessName}` : headline;
-  const description = `Stage 1 ECU remap for the ${label} (${engine}) in Ranchi: ${vehicle.stock.hp} → ${s1.hp} hp and ${vehicle.stock.nm} → ${s1.nm} Nm, estimated. Health check first, original file saved, emissions equipment kept. Book on WhatsApp.`;
+  const title = headline.length + settings().businessName.length + 3 <= 70 ? `${headline} · ${settings().businessName}` : headline.length <= 70 ? headline : `${label} Tuning Ranchi: ${vehicle.stock.hp} → ${s1.hp} hp`;
+  // Search results show about 155–160 characters of a description: the longest version that fits.
+  const figures = `${vehicle.stock.hp} → ${s1.hp} hp, ${vehicle.stock.nm} → ${s1.nm} Nm (est.)`;
+  const description = [
+    `${label} Stage 1 remap in Ranchi: ${figures}. Health check first, original file saved, emissions kept. Book on WhatsApp.`,
+    `${label} Stage 1 remap in Ranchi: ${figures}. Health check first, original file saved. Book on WhatsApp.`,
+    `${label} Stage 1 remap in Ranchi: ${figures}. Book on WhatsApp.`,
+    `${label} Stage 1 remap in Ranchi: ${figures}.`
+  ].find((text) => text.length <= 160) ?? `${label} Stage 1 remap in Ranchi: ${figures}.`;
 
   const facts = [
     ["Engine", engine],
@@ -242,7 +249,7 @@ export function renderCarIndex(req) {
     .map((brand) => ({ brand, cars: cars.filter((vehicle) => vehicle.brandId === brand.id) }))
     .filter((group) => group.cars.length);
   const title = `Cars We Tune in Ranchi: ${cars.length} Models · ${settings().businessName}`;
-  const description = `Stage 1, 2 and 3 ECU tuning in Ranchi for ${cars.length} petrol and diesel cars, SUVs and pickups, from Maruti, Hyundai, Tata, Mahindra and Toyota to VW, Skoda, BMW and Mercedes. See each car's estimated gains.`;
+  const description = `Stage 1–3 ECU tuning in Ranchi for ${cars.length} petrol and diesel cars, SUVs and pickups, from Maruti to Mercedes, with each car's estimated gains.`;
   const sections = groups
     .map(
       ({ brand, cars: list }) => `

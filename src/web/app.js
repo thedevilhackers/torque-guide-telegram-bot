@@ -5,7 +5,8 @@ import { UPLOAD_DIR, registerAdminRoutes } from "./admin-api.js";
 import { currentAdmin } from "./auth.js";
 import { CONTENT_TYPES, HttpError, applySecurityHeaders, clientIp, sendBuffer, sendJson, serveFile } from "./http.js";
 import { CARS_PATH, renderCarIndex, renderCarPage } from "./car-pages.js";
-import { renderPage, robotsTxt, sitemapXml } from "./pages.js";
+import { llmsTxt, renderPage, robotsTxt, sitemapXml } from "./pages.js";
+import { CONTENT, renderContentPage, renderIndex } from "./content-pages.js";
 import { CITY_PAGES } from "./seo.js";
 import { registerPortalRoutes } from "./portal-api.js";
 import { registerPublicRoutes } from "./public-api.js";
@@ -110,6 +111,11 @@ export function createApp({ botUsername = () => "", sendAlert = null, ai, fetchI
   route("GET", CARS_PATH, ({ req, res }) => sendBuiltPage(req, res, () => renderCarIndex(req)));
   route("GET", `${CARS_PATH}/`, ({ req, res }) => sendBuiltPage(req, res, () => renderCarIndex(req)));
   route("GET", `${CARS_PATH}/:slug`, ({ req, res, params }) => sendBuiltPage(req, res, () => renderCarPage(req, params.slug)));
+  // Services, areas, guides and the About page, and the lists of services and guides.
+  for (const page of CONTENT) route("GET", page.path, ({ req, res }) => sendBuiltPage(req, res, () => renderContentPage(req, page.path)));
+  route("GET", "/services", ({ req, res }) => sendBuiltPage(req, res, () => renderIndex(req, "services")));
+  route("GET", "/guides", ({ req, res }) => sendBuiltPage(req, res, () => renderIndex(req, "guides")));
+  route("GET", "/llms.txt", ({ req, res }) => sendBuffer(res, 200, Buffer.from(llmsTxt(req)), "text/plain; charset=utf-8", { "Cache-Control": "public, max-age=3600" }));
   route("GET", "/robots.txt", ({ req, res }) => sendBuffer(res, 200, Buffer.from(robotsTxt(req)), "text/plain; charset=utf-8", { "Cache-Control": "public, max-age=3600" }));
   route("GET", "/sitemap.xml", ({ req, res }) => sendBuffer(res, 200, Buffer.from(sitemapXml(req)), "application/xml; charset=utf-8", { "Cache-Control": "public, max-age=3600" }));
 

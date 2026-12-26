@@ -497,7 +497,10 @@ export const DEFAULT_SETTINGS = {
   // Telegram, and one WhatsApp follow-up to customers who looked at a car but didn't book.
   growthDigest: true,
   growthWeekly: true,
-  waNudgeOn: true
+  waNudgeOn: true,
+  // Ownership codes from Google Search Console and Bing Webmaster Tools (Settings → Search engines).
+  googleSiteVerification: "",
+  bingSiteVerification: ""
 };
 
 // What a tuning file order can include, priced in credits (up to two decimals), following the

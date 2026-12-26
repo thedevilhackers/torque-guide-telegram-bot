@@ -83,6 +83,14 @@ export function templateName(value, label) {
   return name;
 }
 
+// The code from a search engine's "HTML tag" verification: the content="…" part, or the whole tag pasted.
+function verificationCode(value, label) {
+  const raw = text(value, label, { max: 300 });
+  const code = (/content=["']([^"']+)["']/.exec(raw)?.[1] ?? raw).trim();
+  if (code && !/^[A-Za-z0-9_-]{8,100}$/.test(code)) throw new InputError(`${label} should be the code from the verification tag: letters, numbers, - and _.`);
+  return code;
+}
+
 // A time of day, 24-hour, in India: "18:30".
 function postingTime(value) {
   const time = text(value, "Posting time", { max: 5 }) || "18:30";
@@ -363,7 +371,9 @@ export function validateSettings(input) {
     socialSeasonal: bool(input.socialSeasonal ?? true),
     growthDigest: bool(input.growthDigest ?? true),
     growthWeekly: bool(input.growthWeekly ?? true),
-    waNudgeOn: bool(input.waNudgeOn ?? true)
+    waNudgeOn: bool(input.waNudgeOn ?? true),
+    googleSiteVerification: verificationCode(input.googleSiteVerification, "Google Search Console code"),
+    bingSiteVerification: verificationCode(input.bingSiteVerification, "Bing Webmaster code")
   };
 }
 

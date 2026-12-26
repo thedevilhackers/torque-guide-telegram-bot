@@ -2119,6 +2119,10 @@ const SETTINGS_SECTIONS = [
     { name: "growthWeekly", label: "Send the Monday report to Telegram", type: "checkbox", full: true },
     { name: "waNudgeOn", label: "Follow up once on WhatsApp with customers who looked at a car but didn't book", type: "checkbox", full: true, help: "About a day later, inside WhatsApp's free 24-hour window. Never to anyone who booked, asked for the team or replied STOP." }
   ]],
+  ["Search engines", [
+    { name: "googleSiteVerification", label: "Google Search Console code", placeholder: "Paste the HTML tag or its code", help: "Search Console → Add property → URL prefix → HTML tag. Paste the tag here, save, then press Verify." },
+    { name: "bingSiteVerification", label: "Bing Webmaster code", placeholder: "Paste the HTML tag or its code", help: "Bing Webmaster Tools → Add site → HTML meta tag. Bing also powers search in many AI assistants." }
+  ]],
   ["Ads & tracking", [
     { name: "metaPixelId", label: "Meta Pixel ID", placeholder: "123456789012345", help: "Meta Events Manager → Data sources → your pixel. Lets Instagram and Facebook ads reach people again who visited the site or tapped WhatsApp." },
     { name: "googleAnalyticsId", label: "Google Analytics ID", placeholder: "G-ABC123XYZ9", help: "Google Analytics → Admin → Data streams → your website: the Measurement ID." },

@@ -80,6 +80,37 @@ export function postalAddress(address) {
   return { "@type": "PostalAddress", streetAddress: match[1], addressLocality: match[2], addressRegion: match[3], postalCode: match[4], addressCountry: "IN" };
 }
 
+// The services listed in the business's structured data, with their pages.
+const SERVICE_CATALOGUE = [
+  ["ECU remapping", "/ecu-remapping-ranchi"], ["Stage 1 tuning", "/stage-1-tuning"], ["Stage 2 tuning", "/stage-2-tuning"], ["Stage 3 tuning", "/stage-3-tuning"],
+  ["Diesel tuning", "/diesel-tuning"], ["Gearbox (TCU) tuning", "/gearbox-tuning"], ["Ethanol and flex-fuel tuning", "/ethanol-tuning"],
+  ["Ceramic coating", "/ceramic-coating-ranchi"], ["Car detailing and servicing", "/car-detailing-ranchi"], ["Car diagnostics", "/car-diagnostics-ranchi"], ["Tuning file service", "/files"]
+];
+
+const DAYS = { mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday" };
+const DAY_ORDER = Object.keys(DAYS);
+
+// "Mon–Sat 9:00–18:00" (the format in Settings → Opening hours) → schema.org opening hours. Any other
+// wording is left out rather than guessed.
+export function openingHours(text) {
+  const match = /^\s*(mon|tue|wed|thu|fri|sat|sun)[a-z]*\s*[–-]\s*(mon|tue|wed|thu|fri|sat|sun)[a-z]*\s+(\d{1,2}):(\d{2})\s*[–-]\s*(\d{1,2}):(\d{2})\s*$/i.exec(String(text ?? ""));
+  if (!match) return null;
+  const from = DAY_ORDER.indexOf(match[1].toLowerCase());
+  const to = DAY_ORDER.indexOf(match[2].toLowerCase());
+  if (to < from) return null;
+  const time = (h, m) => `${h.padStart(2, "0")}:${m}`;
+  return [{ "@type": "OpeningHoursSpecification", dayOfWeek: DAY_ORDER.slice(from, to + 1).map((day) => DAYS[day]), opens: time(match[3], match[4]), closes: time(match[5], match[6]) }];
+}
+
+// Ownership tags for Google Search Console and Bing Webmaster Tools, from Settings → Search engines.
+export function verificationTags() {
+  const { googleSiteVerification, bingSiteVerification } = settings();
+  return [
+    googleSiteVerification ? `<meta name="google-site-verification" content="${escapeHtml(googleSiteVerification)}">` : "",
+    bingSiteVerification ? `<meta name="msvalidate.01" content="${escapeHtml(bingSiteVerification)}">` : ""
+  ].filter(Boolean).join("\n  ");
+}
+
 export function business(origin) {
   const current = settings();
   return {
@@ -98,6 +129,12 @@ export function business(origin) {
     ...(current.address && { address: postalAddress(current.address) }),
     ...(Number.isFinite(current.latitude) && Number.isFinite(current.longitude) && { geo: { "@type": "GeoCoordinates", latitude: current.latitude, longitude: current.longitude } }),
     ...(current.ownerName && { founder: { "@type": "Person", name: current.ownerName, ...(current.ownerTitle && { jobTitle: current.ownerTitle }) } }),
+    ...(openingHours(current.hours) && { openingHoursSpecification: openingHours(current.hours) }),
+    hasOfferCatalog: {
+      "@type": "OfferCatalog",
+      name: "Car tuning and car care",
+      itemListElement: SERVICE_CATALOGUE.map(([name, path]) => ({ "@type": "Offer", itemOffered: { "@type": "Service", name, url: `${origin}${path}` } }))
+    },
     priceRange: "₹₹",
     currenciesAccepted: "INR",
     areaServed: AREAS_SERVED,
