@@ -3,6 +3,7 @@
 
 #include <DNSServer.h>
 #include <Preferences.h>
+#include <Update.h>
 #include <WebServer.h>
 #include <WiFi.h>
 
@@ -78,6 +79,43 @@ void settings_save_audio(const PhoneSettings& s) {
     p.end();
 }
 
+void settings_load_history(std::vector<CallRecord>& out) {
+    out.clear();
+    Preferences p;
+    p.begin(kNs, true);
+    String all = p.getString("hist", "");
+    p.end();
+    int start = 0;
+    while (start < (int)all.length() && out.size() < 20) {
+        int end = all.indexOf('\n', start);
+        if (end < 0) end = all.length();
+        String line = all.substring(start, end);
+        start = end + 1;
+        int a = line.indexOf('|'), b = line.indexOf('|', a + 1), c = line.indexOf('|', b + 1);
+        if (a != 1 || b < 0 || c < 0) continue;
+        CallRecord r;
+        r.type = line[0];
+        r.number = line.substring(a + 1, b);
+        r.name = line.substring(b + 1, c);
+        r.when = (uint32_t)line.substring(c + 1).toInt();
+        out.push_back(r);
+    }
+}
+
+void settings_save_history(const std::vector<CallRecord>& list) {
+    String all;
+    for (size_t i = 0; i < list.size() && i < 20; i++) {
+        String name = list[i].name;
+        name.replace("|", " ");
+        name.replace("\n", " ");
+        all += String(list[i].type) + "|" + list[i].number + "|" + name + "|" + String((unsigned long)list[i].when) + "\n";
+    }
+    Preferences p;
+    p.begin(kNs, false);
+    p.putString("hist", all);
+    p.end();
+}
+
 void settings_save_touch(const uint16_t cal[8]) {
     Preferences p;
     p.begin(kNs, false);
@@ -134,7 +172,12 @@ void setup_portal(PhoneSettings& s, void (*show)(const String& ap, const String&
              "<fieldset><legend>Admin screen (optional)</legend><small>Admins only: the link from the admin panel, "
              "🔐 Security → 📟 Desk phone status. It shows who is in the panel and the calls running.</small>"
              "<label>Status link</label><input name=status type=url placeholder=\"https://…\" value=\"" + esc(s.statusUrl) + "\"></fieldset>"
-             "<button>Save and restart</button></form></main></body></html>";
+             "<button>Save and restart</button></form>"
+             "<form method=post action=/update enctype=multipart/form-data style=\"margin-top:22px\"><fieldset><legend>Firmware update</legend>"
+             "<small>A new UnityPhone.ino.bin from Arduino IDE (Sketch → Export Compiled Binary). Works when the phone was "
+             "first installed over USB with an OTA partition scheme: \"16M Flash (3MB APP/9.9MB FATFS)\" on 16 MB boards, "
+             "\"Minimal SPIFFS (1.9MB APP with OTA)\" on others.</small><label>File</label><input type=file name=fw accept=.bin required>"
+             "<button>Update firmware</button></fieldset></form></main></body></html>";
         web.send(200, "text/html; charset=utf-8", h);
     };
     web.on("/", HTTP_GET, page);
@@ -166,6 +209,31 @@ void setup_portal(PhoneSettings& s, void (*show)(const String& ap, const String&
                      ". You can close this page and go back to your own Wi-Fi.</p></main>");
         delay(1500);
         ESP.restart();
+    });
+    // Firmware update: the new app is written to the other app slot, then the phone restarts into it.
+    web.on("/update", HTTP_POST, [&]() {
+        bool ok = !Update.hasError();
+        web.send(ok ? 200 : 500, "text/html; charset=utf-8",
+                 String("<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width\">") + kStyle +
+                     (ok ? "<main><h1>Updated ✓</h1><p class=m>The phone restarts with the new firmware.</p></main>"
+                         : "<main><h1>Update failed</h1><p class=m>" + esc(Update.errorString()) +
+                               ". Install once over USB with the partition scheme \"16M Flash (3MB APP/9.9MB FATFS)\" "
+                               "(16 MB boards), then try again.</p></main>"));
+        if (ok) {
+            delay(1500);
+            ESP.restart();
+        }
+    }, [&]() {
+        HTTPUpload& up = web.upload();
+        if (up.status == UPLOAD_FILE_START) {
+            Update.begin(UPDATE_SIZE_UNKNOWN);
+        } else if (up.status == UPLOAD_FILE_WRITE) {
+            if (Update.isRunning()) Update.write(up.buf, up.currentSize);
+        } else if (up.status == UPLOAD_FILE_END) {
+            if (Update.isRunning()) Update.end(true);
+        } else if (up.status == UPLOAD_FILE_ABORTED) {
+            Update.abort();
+        }
     });
     web.onNotFound([&]() {
         web.sendHeader("Location", url, true);

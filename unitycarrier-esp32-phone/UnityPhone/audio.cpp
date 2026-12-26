@@ -27,6 +27,7 @@ std::atomic<bool> g_echo{true};
 std::atomic<bool> g_mute{false};
 std::atomic<int> g_tone{0};
 std::atomic<char> g_key{0};
+std::atomic<bool> g_chime{false};
 std::atomic<int> g_level{0};
 
 i2s_chan_handle_t g_tx = nullptr;
@@ -112,6 +113,20 @@ void mixKey(int16_t* out) {
     }
     for (int i = 0; i < kFrame && g_keyLeft > 0; i++, g_keyLeft--) {
         int v = out[i] + (int)(4000.0f * (g_k1.next() + g_k2.next()));
+        out[i] = (int16_t)(v > 32767 ? 32767 : (v < -32768 ? -32768 : v));
+    }
+    // Chime: 880 Hz then 1320 Hz, fading out (0.45 s).
+    static int chimeAt = -1;
+    static Osc chime;
+    if (g_chime.exchange(false)) chimeAt = 0;
+    for (int i = 0; i < kFrame && chimeAt >= 0; i++, chimeAt++) {
+        if (chimeAt >= 3600) {
+            chimeAt = -1;
+            break;
+        }
+        chime.set(chimeAt < 1300 ? 880.0f : 1320.0f);
+        float env = chimeAt < 1300 ? 1.0f - chimeAt / 2600.0f : 1.0f - (chimeAt - 1300) / 2300.0f;
+        int v = out[i] + (int)(9000.0f * env * chime.next());
         out[i] = (int16_t)(v > 32767 ? 32767 : (v < -32768 ? -32768 : v));
     }
 }
@@ -364,4 +379,5 @@ void audio_set_mute(bool on) { g_mute.store(on); }
 bool audio_muted() { return g_mute.load(); }
 void audio_tone(ToneMode mode) { g_tone.store((int)mode); }
 void audio_key(char key) { g_key.store(key); }
+void audio_chime() { g_chime.store(true); }
 int audio_mic_level() { return g_level.load(); }

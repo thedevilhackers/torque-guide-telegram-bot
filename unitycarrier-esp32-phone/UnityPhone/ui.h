@@ -1,4 +1,4 @@
-// The touch screen: dial pad, call screens, menu and the live admin status screen.
+// The touch screen: dial pad, call screens, menu, call history and the admin screens (panel, calls, support).
 #pragma once
 #include "display_setup.h"
 #include "settings.h"
@@ -13,3 +13,7 @@ void ui_setup_screen(const String& ap, const String& password, const String& url
 void ui_calibrate(PhoneSettings& settings);
 bool ui_setup_requested();            // the menu's "Setup page" was pressed
 void ui_set_wifi(bool connected, int rssi);
+
+#ifdef UC_HOST_PREVIEW
+bool ui_preview_find(const char* label, int* x, int* y);  // test/preview: where the button with this label is
+#endif

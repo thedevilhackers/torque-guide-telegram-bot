@@ -1,8 +1,11 @@
 // Unity Carrier desk phone for ESP32-S3: a SIP phone with a touch screen, microphone and speaker that registers
-// with your MagnusBilling SIP line, plus an optional live admin screen.
+// with your MagnusBilling SIP line, plus optional admin screens (customers in the panel, live and recent calls,
+// money today, support chats with call-back and saved-message replies) and its own call history.
 //
-// Arduino IDE: board "ESP32S3 Dev Module", Partition Scheme "Huge APP (3MB No OTA/1MB SPIFFS)",
-// library "LovyanGFX". Pins and parts: config.h. Everything else is set on the phone's setup page.
+// Arduino IDE, for an ESP32-S3 N16R8 board (16 MB flash, 8 MB PSRAM): board "ESP32S3 Dev Module",
+// Flash Size "16MB (128Mb)", PSRAM "OPI PSRAM", Partition Scheme "16M Flash (3MB APP/9.9MB FATFS)",
+// USB CDC On Boot "Enabled", library "LovyanGFX". Other boards: see the README.
+// Pins and parts: config.h. Everything else is set on the phone's setup page.
 #include "audio.h"
 #include "config.h"
 #include "display_setup.h"
@@ -12,6 +15,8 @@
 #include "src/core/sip_phone.h"
 
 #include <WiFi.h>
+
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);  // the admin screens make HTTPS requests from loop()
 
 LGFX lcd;
 SipPhone phone;
@@ -25,7 +30,7 @@ static SipConfig sipConfig() {
     c.user = settings.sipUser.c_str();
     c.password = settings.sipPass.c_str();
     c.displayName = settings.sipName.c_str();
-    c.userAgent = "UnityPhone/1.0 (ESP32-S3)";
+    c.userAgent = "UnityPhone/1.1 (ESP32-S3)";
     return c;
 }
 
@@ -70,6 +75,7 @@ void setup() {
     WiFi.setAutoReconnect(true);
     WiFi.onEvent(onWifi);
     WiFi.begin(settings.wifiSsid.c_str(), settings.wifiPass.c_str());
+    configTime(0, 0, "pool.ntp.org", "time.google.com");  // the clock, for "5m ago" in the call history
     ui_message(PHONE_NAME, "Connecting to Wi-Fi", settings.wifiSsid);
     for (int i = 0; i < 100 && WiFi.status() != WL_CONNECTED; i++) delay(200);
     if (WiFi.status() != WL_CONNECTED) {

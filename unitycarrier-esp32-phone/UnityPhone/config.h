@@ -2,6 +2,10 @@
 //  Unity Carrier desk phone — the only file you normally change.
 //  Pick your screen, touch and audio parts, and the pins you wired. Wi-Fi and the SIP login are entered
 //  on the phone's own setup page (no need to put passwords here).
+//
+//  Set up for an ESP32-S3 N16R8 (or N8R8) board with a 2.4" SPI touch screen (ILI9341 + XPT2046): the
+//  defaults below work as wired in the README. On these boards GPIO 35, 36 and 37 belong to the PSRAM and
+//  19/20 to USB: do not use them for anything else.
 // =====================================================================================================
 #pragma once
 
@@ -60,8 +64,8 @@
 // ---------------------------------------------------------------- defaults for the setup page
 #define DEFAULT_SIP_SERVER "unitycarrier.com"
 #define DEFAULT_SIP_PORT   5060
-// Optional live admin screen (who is in the customer panel, calls running). The setup page asks for the link
-// the admin panel shows under 🔐 Security → 📟 Desk phone status.
+// Optional admin screens (customers in the panel, live and recent calls, money today, support chats). The setup
+// page asks for the link the admin panel shows under 🔐 Security → 📟 Desk phone status.
 #define DEFAULT_STATUS_URL ""
 
 #define PHONE_NAME "Unity Desk Phone"

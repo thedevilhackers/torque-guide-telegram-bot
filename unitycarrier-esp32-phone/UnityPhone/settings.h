@@ -1,6 +1,7 @@
 // Settings kept in the ESP32's flash (NVS), and the setup page that fills them in.
 #pragma once
 #include <Arduino.h>
+#include <vector>
 
 struct PhoneSettings {
     String wifiSsid, wifiPass;
@@ -15,6 +16,15 @@ struct PhoneSettings {
 
     bool ready() const { return wifiSsid.length() > 0 && sipServer.length() > 0 && sipUser.length() > 0; }
 };
+
+// The phone's own call history (newest first, at most 20).
+struct CallRecord {
+    char type = 'o';           // o = outgoing, i = incoming answered, m = missed or declined
+    String number, name;
+    uint32_t when = 0;         // Unix time, 0 when the clock was not set yet
+};
+void settings_load_history(std::vector<CallRecord>& out);
+void settings_save_history(const std::vector<CallRecord>& list);
 
 void settings_load(PhoneSettings& s);
 void settings_save(const PhoneSettings& s);

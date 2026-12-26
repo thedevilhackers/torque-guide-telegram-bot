@@ -3,6 +3,7 @@
 #include "status_client.h"
 #include "src/core/sip_phone.h"
 
+#include <ctime>
 #include <vector>
 
 namespace {
@@ -10,9 +11,10 @@ namespace {
 // Colours (RGB888, same palette as the website).
 const uint32_t BG = 0x050A14, PANEL = 0x0F172A, PANEL2 = 0x1E293B, LINE = 0x334155, TEXT = 0xF1F5F9, MUTED = 0x94A3B8,
                CYAN = 0x22D3EE, VIOLET = 0xA78BFA, GREEN = 0x16A34A, GREEN_HI = 0x22C55E, RED = 0xDC2626, RED_HI = 0xEF4444,
-               AMBER = 0xF59E0B;
+               AMBER = 0xF59E0B, BUBBLE_OUT = 0x0E3446;
 
-enum class Screen { Dialer, Calling, Incoming, InCall, CallKeypad, Menu, Admin };
+enum class Screen { Dialer, Calling, Incoming, InCall, CallKeypad, Menu, AdminHome, AdminList, Chat, Templates, Confirm, History };
+enum class ListKind { Support, Live, Recent, Visitors, History, Templates };
 
 struct Button {
     int x, y, w, h;
@@ -20,12 +22,15 @@ struct Button {
     String label, sub;
     uint32_t fill, color;
     const lgfx::IFont* font;
+    bool hidden;  // a touch area over something drawn another way (list rows, the admin strip)
 };
 
 enum : int {
     B_KEY = 0,  // + the character
     B_CALL = 1000, B_DEL, B_MENU, B_END, B_ANSWER, B_DECLINE, B_MUTE, B_PAD, B_VOLDN, B_VOLUP, B_HIDE,
     B_MICDN, B_MICUP, B_ECHO, B_CAL, B_SETUP, B_BACK, B_ADMIN, B_REFRESH,
+    B_T_VISITORS, B_T_LIVE, B_T_SUPPORT, B_T_RECENT, B_HISTORY, B_PREV, B_NEXT, B_CALLBACK, B_REPLY, B_SEND,
+    B_ROW = 2000,  // + the row number
 };
 
 LGFX* lcd = nullptr;
@@ -59,6 +64,38 @@ uint32_t pressedAt = 0;
 bool longDone = false;
 int lastMicLevel = -1;
 
+// Admin screens
+String lastSig;                  // what the open admin screen shows: redrawn only when it changes
+ListKind listKind = ListKind::Support;
+int listPage = 0, listPages = 1;
+std::vector<String> rowKeys, rowNames;
+Conversation conv;
+String chatThread, pickedId, pickedTitle, confirmError;
+uint32_t chatToastUntil = 0;
+String notice;                   // "New support message" on the dial pad strip, for a few seconds
+uint32_t noticeColor = 0, noticeUntil = 0;
+bool noticeSupport = false;
+bool alertsPrimed = false;
+String seenSupportLast;
+uint32_t seenLastPaid = 0;
+int seenPending = -1;
+
+// Call history
+std::vector<CallRecord> history;
+int missedNew = 0;
+bool incomingPending = false, declinedByUser = false;
+CallRecord incomingRec;
+
+void enter(Screen s);
+void showAdminHome(bool full);
+void showList(bool full);
+void openList(ListKind kind);
+void openChat(const String& thread, const String& name);
+void showChat();
+void showConfirm();
+void sendReply();
+bool dialNumber(const String& num);
+
 const lgfx::IFont* fBig() { return big ? &fonts::FreeSansBold24pt7b : &fonts::FreeSansBold18pt7b; }
 const lgfx::IFont* fKey() { return big ? &fonts::FreeSansBold24pt7b : &fonts::FreeSansBold18pt7b; }
 const lgfx::IFont* fMid() { return big ? &fonts::FreeSansBold18pt7b : &fonts::FreeSansBold12pt7b; }
@@ -90,15 +127,18 @@ void drawButton(const Button& b, bool pressed = false) {
     lcd->fillRoundRect(b.x, b.y, b.w, b.h, big ? 14 : 10, fill);
     if (b.fill == PANEL) lcd->drawRoundRect(b.x, b.y, b.w, b.h, big ? 14 : 10, PANEL2);
     if (b.sub.length()) {
-        text(b.label, b.x + b.w / 2, b.y + b.h / 2 - (big ? 8 : 5), b.font, b.color);
-        text(b.sub, b.x + b.w / 2, b.y + b.h - (big ? 12 : 7), big ? fTiny() : &fonts::Font0, MUTED);
+        bool roomy = big || b.h >= 48;  // admin tiles: a larger label under the number
+        text(b.label, b.x + b.w / 2, b.y + b.h / 2 - (big ? 8 : roomy ? 7 : 5), b.font, b.color);
+        text(fit(b.sub, roomy ? fTiny() : &fonts::Font0, b.w - 6), b.x + b.w / 2, b.y + b.h - (big ? 12 : roomy ? 10 : 7),
+             roomy ? fTiny() : &fonts::Font0, MUTED);
     } else {
         text(b.label, b.x + b.w / 2, b.y + b.h / 2, b.font, b.color);
     }
 }
 
-void add(int x, int y, int w, int h, int id, const String& label, uint32_t fill, uint32_t color, const lgfx::IFont* font, const String& sub = "") {
-    buttons.push_back({x, y, w, h, id, label, sub, fill, color, font});
+void add(int x, int y, int w, int h, int id, const String& label, uint32_t fill, uint32_t color, const lgfx::IFont* font, const String& sub = "",
+         bool hidden = false) {
+    buttons.push_back({x, y, w, h, id, label, sub, fill, color, font, hidden});
 }
 
 // ---------------------------------------------------------------- top bar and admin strip
@@ -136,16 +176,25 @@ void drawStrip() {
     lcd->fillRect(0, y, W, stripH(), BG);
     String s;
     uint32_t color = CYAN;
-    if (!a.ok) {
+    if (notice.length() && millis() < noticeUntil) {
+        s = notice;
+        color = noticeColor;
+    } else if (!a.ok) {
         s = a.error.length() ? a.error : "Admin status: loading...";
         color = a.error.length() ? AMBER : MUTED;
     } else {
-        s = String(a.online) + " in panel / " + String(a.live) + " live";
-        if (a.support > 0) s += " / " + String(a.support) + " waiting";
+        // The longest wording that fits.
+        String sup = a.support > 0 ? String(a.support) : String("");
+        String ways[3] = {String(a.online) + " in panel / " + String(a.live) + " live" + (sup.length() ? " / " + sup + " waiting" : String("")),
+                          String(a.online) + " online  " + String(a.live) + " live" + (sup.length() ? "  " + sup + " support" : String("")),
+                          "Panel " + String(a.online) + "  Live " + String(a.live) + (sup.length() ? "  Chat " + sup : String(""))};
+        lcd->setFont(fSmall());
+        s = ways[2];
+        for (int i = 2; i >= 0; i--) if ((int)lcd->textWidth(ways[i].c_str()) <= W - 26) s = ways[i];
+        if (a.support > 0) color = AMBER;
     }
-    lcd->fillCircle(big ? 14 : 11, y + stripH() / 2, big ? 4 : 3, a.ok ? GREEN_HI : color);
+    lcd->fillCircle(big ? 14 : 11, y + stripH() / 2, big ? 4 : 3, a.ok && color == CYAN ? GREEN_HI : color);
     text(fit(s, fSmall(), W - 26), big ? 26 : 20, y + stripH() / 2, fSmall(), color, lgfx::textdatum_t::middle_left);
-    lastAdmin = a.version;
 }
 
 // ---------------------------------------------------------------- screens
@@ -167,7 +216,9 @@ void drawNumber() {
     if (s.isEmpty()) {
         // Why the last call ended, for a few seconds; otherwise a hint.
         bool msg = endedMsg.length() && millis() < endedUntil;
-        text(fit(msg ? endedMsg : String("Enter a number"), fSmall(), W - 28), W / 2, y + h / 2, fSmall(), msg ? AMBER : MUTED);
+        String hint = msg ? endedMsg : missedNew > 0 ? String(missedNew) + (missedNew == 1 ? " missed call" : " missed calls") + ": Menu > History"
+                                                     : String("Enter a number");
+        text(fit(hint, fSmall(), W - 28), W / 2, y + h / 2, fSmall(), msg || missedNew > 0 ? AMBER : MUTED);
     } else {
         text(s, W - 18, y + h / 2 + 4, font, TEXT, lgfx::textdatum_t::middle_right);
         if (endedMsg.length() && millis() < endedUntil) {
@@ -191,12 +242,11 @@ void keypad(int top, int bottom, bool inCall) {
 }
 
 void showDialer() {
-    screen = Screen::Dialer;
-    buttons.clear();
+    enter(Screen::Dialer);
     lcd->fillScreen(BG);
     drawTop();
     drawStrip();
-    if (adminOn()) add(0, topH(), W, stripH(), B_ADMIN, "", BG, BG, fTiny());
+    if (adminOn()) add(0, topH(), W, stripH(), B_ADMIN, "", BG, BG, fTiny(), "", true);
     int numBottom = topH() + stripH() + 6 + numberH() + (big ? 8 : 6);
     int barH = big ? 72 : 50, gap = big ? 8 : 6;
     keypad(numBottom, H - barH - gap * 2, false);
@@ -206,7 +256,7 @@ void showDialer() {
     add(2 * gap + side, y, W - 4 * gap - 2 * side, barH, B_CALL, "Call", GREEN, TEXT, fMid());
     add(W - gap - side, y, side, barH, B_DEL, "Del", PANEL, MUTED, fLabel());
     drawNumber();
-    for (const Button& b : buttons) if (b.id != B_ADMIN) drawButton(b);
+    for (const Button& b : buttons) if (!b.hidden) drawButton(b);
 }
 
 void drawPeer(const PhoneStatus& st, int y) {
@@ -216,8 +266,7 @@ void drawPeer(const PhoneStatus& st, int y) {
 }
 
 void showCalling() {
-    screen = Screen::Calling;
-    buttons.clear();
+    enter(Screen::Calling);
     lcd->fillScreen(BG);
     drawTop();
     PhoneStatus st = phone->status();
@@ -229,8 +278,7 @@ void showCalling() {
 }
 
 void showIncoming() {
-    screen = Screen::Incoming;
-    buttons.clear();
+    enter(Screen::Incoming);
     lcd->fillScreen(BG);
     drawTop();
     PhoneStatus st = phone->status();
@@ -272,8 +320,7 @@ void drawTimer(const PhoneStatus& st) {
 }
 
 void showInCall() {
-    screen = Screen::InCall;
-    buttons.clear();
+    enter(Screen::InCall);
     lcd->fillScreen(BG);
     drawTop();
     PhoneStatus st = phone->status();
@@ -298,8 +345,7 @@ void drawTyped() {
 }
 
 void showCallKeypad() {
-    screen = Screen::CallKeypad;
-    buttons.clear();
+    enter(Screen::CallKeypad);
     lcd->fillScreen(BG);
     drawTop();
     int top = topH() + (big ? 72 : 58);
@@ -324,8 +370,7 @@ void drawMicMeter() {
 }
 
 void showMenu() {
-    screen = Screen::Menu;
-    buttons.clear();
+    enter(Screen::Menu);
     lcd->fillScreen(BG);
     drawTop();
     int gap = big ? 10 : 6, rowH = big ? 54 : 36, y = topH() + gap;
@@ -343,10 +388,15 @@ void showMenu() {
     y += big ? 12 : 8;
     add(gap, y, W - 2 * gap, rowH, B_ECHO, String("Echo reduction: ") + (cfg->echoReduction ? "on" : "off"), PANEL, TEXT, fLabel());
     y += rowH + gap;
+    String hist = missedNew > 0 ? "History (" + String(missedNew) + ")" : String("History");
     if (adminOn()) {
-        add(gap, y, W - 2 * gap, rowH, B_ADMIN, "Live panel status", PANEL, CYAN, fLabel());
-        y += rowH + gap;
+        int half = (W - 3 * gap) / 2;
+        add(gap, y, half, rowH, B_ADMIN, "Admin", PANEL, CYAN, fLabel());
+        add(2 * gap + half, y, half, rowH, B_HISTORY, hist, PANEL, missedNew > 0 ? AMBER : TEXT, fLabel());
+    } else {
+        add(gap, y, W - 2 * gap, rowH, B_HISTORY, hist, PANEL, missedNew > 0 ? AMBER : TEXT, fLabel());
     }
+    y += rowH + gap;
 #if UC_TOUCH_NEEDS_CALIBRATION
     int half = (W - 3 * gap) / 2;
     add(gap, y, half, rowH, B_CAL, "Touch", PANEL, TEXT, fLabel());
@@ -363,50 +413,488 @@ void showMenu() {
     drawMicMeter();
 }
 
-void showAdmin() {
-    screen = Screen::Admin;
+// ---------------------------------------------------------------- admin screens
+
+String minutesText(int m) {
+    return m < 60 ? String(m) + "m" : m < 1440 ? String(m / 60) + "h" : String(m / 1440) + "d";
+}
+
+// "5m", "2h" since a Unix time; empty while the clock is not set (it comes from the internet after Wi-Fi).
+String ago(uint32_t when) {
+    time_t now = time(nullptr);
+    if (when == 0 || now < 1700000000) return "";
+    long d = (long)now - (long)when;
+    return d < 60 ? String("now") : minutesText((int)(d / 60));
+}
+
+String clockText(int secs) {
+    char t[16];
+    snprintf(t, sizeof(t), "%d:%02d", secs / 60, secs % 60);
+    return t;
+}
+
+// Splits text into lines that fit maxW; the last line ends in ".." when the text is longer than maxLines.
+std::vector<String> wrap(const String& s, const lgfx::IFont* font, int maxW, int maxLines) {
+    lcd->setFont(font);
+    std::vector<String> out;
+    String line;
+    bool more = false;
+    int i = 0, n = s.length();
+    while (i < n) {
+        int sp = s.indexOf(' ', i);
+        if (sp < 0) sp = n;
+        String word = s.substring(i, sp);
+        i = sp + 1;
+        String trial = line.length() ? line + " " + word : word;
+        if (lcd->textWidth(trial.c_str()) <= maxW) {
+            line = trial;
+            continue;
+        }
+        if (line.length()) out.push_back(line);
+        line = "";
+        while (lcd->textWidth(word.c_str()) > maxW && (int)out.size() < maxLines) {
+            int k = word.length();
+            while (k > 1 && lcd->textWidth(word.substring(0, k).c_str()) > maxW) k--;
+            out.push_back(word.substring(0, k));
+            word = word.substring(k);
+        }
+        if ((int)out.size() >= maxLines) {
+            more = true;
+            break;
+        }
+        line = word;
+    }
+    if (line.length()) {
+        if ((int)out.size() < maxLines) out.push_back(line);
+        else more = true;
+    }
+    if (more && !out.empty()) out.back() = fit(out.back() + " ......", font, maxW);
+    return out;
+}
+
+bool isAdminScreen(Screen s) {
+    return s == Screen::AdminHome || s == Screen::AdminList || s == Screen::Chat || s == Screen::Templates || s == Screen::Confirm;
+}
+
+void enter(Screen s) {
+    if (s != screen) lastSig = "";
+    screen = s;
     buttons.clear();
+    status_set_fast(isAdminScreen(s));
+}
+
+int barH() { return big ? 56 : 44; }
+int gapS() { return big ? 8 : 6; }
+
+// Two buttons, or one, along the bottom.
+void bottomBar(int leftId, const String& left, int rightId, const String& right, uint32_t rightFill = PANEL, uint32_t rightColor = CYAN) {
+    int gap = gapS(), bh = barH(), y = H - bh - gap;
+    if (rightId < 0) {
+        add(gap, y, W - 2 * gap, bh, leftId, left, PANEL2, TEXT, fLabel());
+        return;
+    }
+    int bw = (W - 3 * gap) / 2;
+    add(gap, y, bw, bh, leftId, left, PANEL2, TEXT, fLabel());
+    add(2 * gap + bw, y, bw, bh, rightId, right, rightFill, rightColor, fLabel());
+}
+
+void drawHeader(const String& title, const String& right) {
+    int hh = big ? 38 : 28, y = topH();
+    lcd->fillRect(0, y, W, hh, BG);
+    lcd->setFont(fTiny());
+    int rw = right.length() ? lcd->textWidth(right.c_str()) + 14 : 0;
+    lcd->setFont(fLabel());
+    if (rw && (int)lcd->textWidth(title.c_str()) > W - 20 - rw) rw = 0;  // the title matters more
+    text(fit(title, fLabel(), W - 20 - rw), 10, y + hh / 2, fLabel(), CYAN, lgfx::textdatum_t::middle_left);
+    if (rw) text(right, W - 10, y + hh / 2, fTiny(), MUTED, lgfx::textdatum_t::middle_right);
+}
+
+void showAdminHome(bool full) {
+    AdminStatus a = status_get();
+    String sig = a.ok ? String(a.online) + "|" + String(a.live) + "|" + String(a.support) + "|" + String(a.callsToday) + "|" +
+                            String(a.minutesToday) + "|" + a.revenueToday + "|" + a.profitToday + "|" + a.topupsAmount + "|" +
+                            String(a.topupsToday) + "|" + String(a.pending) + "|" + String(a.low) + "|" + a.lastPaidText + "|" + a.updated
+                      : "x" + a.error;
+    if (!full && screen == Screen::AdminHome && sig == lastSig) return;
+    if (screen != Screen::AdminHome) full = true;
+    enter(Screen::AdminHome);
+    lastSig = sig;
+    int gap = gapS(), bh = barH();
+    if (full) {
+        lcd->fillScreen(BG);
+        drawTop();
+    } else {
+        lcd->fillRect(0, topH(), W, H - bh - gap - topH(), BG);
+    }
+    drawHeader("Admin", a.ok ? "updated " + a.updated : "");
+    int y = topH() + (big ? 38 : 28);
+    if (!a.ok) {
+        text(fit(a.error.length() ? a.error : String("Loading..."), fSmall(), W - 16), W / 2, y + 70, fSmall(), a.error.length() ? AMBER : MUTED);
+    } else {
+        int tw = (W - 3 * gap) / 2, th = big ? 72 : 50;
+        auto tile = [&](int col, int row, int id, const String& value, const String& label, uint32_t color) {
+            int x = gap + col * (tw + gap), ty = y + row * (th + gap);
+            const lgfx::IFont* f = fMid();
+            lcd->setFont(f);
+            if (lcd->textWidth(value.c_str()) > tw - 10) f = fLabel();
+            Button b{x, ty, tw, th, id, fit(value, f, tw - 8), label, PANEL, color, f, false};
+            if (id >= 0) buttons.push_back(b);
+            drawButton(b);
+        };
+        tile(0, 0, B_T_VISITORS, String(a.online), "in the panel  >", GREEN_HI);
+        tile(1, 0, B_T_LIVE, String(a.live), "calls live  >", CYAN);
+        tile(0, 1, B_T_SUPPORT, String(a.support), "support  >", a.support ? AMBER : TEXT);
+        tile(1, 1, B_T_RECENT, String(a.callsToday), "calls today  >", TEXT);
+        tile(0, 2, -1, a.revenueToday.length() ? a.revenueToday : String("-"), "revenue today", GREEN_HI);
+        tile(1, 2, -1, a.topupsAmount.length() ? a.topupsAmount : String("-"), String(a.topupsToday) + (a.topupsToday == 1 ? " top-up" : " top-ups"), VIOLET);
+        y += 3 * th + 3 * gap;
+        int lh = big ? 22 : 16;
+        String l1;
+        if (a.profitToday.length()) l1 = "Profit " + a.profitToday;
+        if (a.pending >= 0) l1 += (l1.length() ? " / " : "") + String(a.pending) + (a.pending == 1 ? " sign-up" : " sign-ups");
+        if (a.low >= 0) l1 += (l1.length() ? " / " : "") + String(a.low) + " low";
+        text(fit(l1, fTiny(), W - 12), W / 2, y + lh / 2, fTiny(), a.pending > 0 ? AMBER : MUTED);
+        if (a.lastPaidText.length()) {
+            // "alice $25.00": the amount first, so a long name is what gets cut.
+            int sp = -1;
+            for (int i = (int)a.lastPaidText.length() - 1; i >= 0 && sp < 0; i--) if (a.lastPaidText[i] == ' ') sp = i;
+            String amount = sp > 0 ? a.lastPaidText.substring(sp + 1) : a.lastPaidText, who = sp > 0 ? a.lastPaidText.substring(0, sp) : String("");
+            String when = ago(a.lastPaid);
+            text(fit("Last top-up " + amount + (when.length() ? "  " + when : String("")) + (who.length() ? "  " + who : String("")), fTiny(), W - 12),
+                 W / 2, y + lh + lh / 2, fTiny(), MUTED);
+        }
+    }
+    bottomBar(B_BACK, "Back", B_REFRESH, "Refresh");
+    for (const Button& b : buttons) {
+        if (full && b.y >= H - bh - gap) drawButton(b);
+    }
+}
+
+struct Row {
+    String title, right, detail;
+    uint32_t rightColor, detailColor;
+    bool tap;
+};
+
+// One list screen: support chats, live calls, recent calls, who is in the panel, call history or saved messages.
+void showList(bool full) {
+    AdminStatus a = status_get();
+    std::vector<Row> rows;
+    rowKeys.clear();
+    rowNames.clear();
+    String title, right = a.ok ? "updated " + a.updated : String(""), empty;
+    switch (listKind) {
+        case ListKind::Support:
+            title = "Support waiting";
+            empty = "No chat is waiting for a reply";
+            for (int i = 0; i < a.chatCount; i++) {
+                const AdminStatus::Chat& c = a.chats[i];
+                rows.push_back({c.name, minutesText(c.minutes) + (c.unread > 1 ? "  (" + String(c.unread) + ")" : String("")), c.text, AMBER, MUTED, true});
+                rowKeys.push_back(c.thread);
+                rowNames.push_back(c.name);
+            }
+            break;
+        case ListKind::Live:
+            title = "Live calls";
+            empty = "No calls right now";
+            for (int i = 0; i < a.liveCount; i++) {
+                const AdminStatus::LiveCall& c = a.liveCalls[i];
+                rows.push_back({c.number, clockText(c.seconds), c.sip + "  /  " + c.status, GREEN_HI, MUTED, false});
+            }
+            break;
+        case ListKind::Recent:
+            title = "Recent calls";
+            if (a.ok) right = String(a.minutesToday) + " min today";
+            empty = "No answered calls yet today";
+            for (int i = 0; i < a.recentCount; i++) {
+                const AdminStatus::RecentCall& c = a.recent[i];
+                rows.push_back({c.number, c.time,
+                                clockText(c.seconds) + "  " + c.cost + "  " + c.user + (c.country.length() ? "  " + c.country : String("")), MUTED, MUTED, false});
+            }
+            break;
+        case ListKind::Visitors:
+            title = "In the panel now";
+            empty = "No customer has the panel open";
+            for (int i = 0; i < a.visitorCount; i++) {
+                const AdminStatus::Visitor& v = a.visitors[i];
+                rows.push_back({v.user, minutesText(v.minutes), v.device, GREEN_HI, MUTED, false});
+            }
+            break;
+        case ListKind::History:
+            title = "Call history";
+            right = "";
+            empty = "No calls yet";
+            for (const CallRecord& r : history) {
+                String kind = r.type == 'o' ? "Outgoing" : r.type == 'i' ? "Incoming" : "Missed";
+                rows.push_back({r.name.length() ? r.name : r.number, ago(r.when), kind + (r.name.length() ? "  /  " + r.number : String("")),
+                                MUTED, r.type == 'm' ? RED_HI : MUTED, true});
+                rowKeys.push_back(r.number);
+                rowNames.push_back(r.name);
+            }
+            break;
+        case ListKind::Templates:
+            title = "Saved messages";
+            right = "";
+            empty = "No saved messages for customers";
+            for (int i = 0; i < a.templateCount; i++) {
+                rows.push_back({a.templates[i].title, "", "", MUTED, MUTED, true});
+                rowKeys.push_back(a.templates[i].id);
+                rowNames.push_back(a.templates[i].title);
+            }
+            break;
+    }
+    if (listKind != ListKind::History && listKind != ListKind::Templates && !a.ok) empty = a.error.length() ? a.error : String("Loading...");
+    title += " (" + String((int)rows.size()) + ")";
+
+    int gap = gapS(), bh = barH();
+    int top = topH() + (big ? 38 : 28), bottom = H - bh - 2 * gap;
+    int rowH = big ? 58 : 41;
+    int per = max(1, (bottom - top) / rowH);
+    int pages = max(1, ((int)rows.size() + per - 1) / per);
+    if (listPage >= pages) listPage = pages - 1;
+
+    String sig = String(listPage) + "|" + String(pages) + "|" + empty;
+    for (const Row& r : rows) sig += "|" + r.title + "|" + r.right + "|" + r.detail;
+    Screen target = listKind == ListKind::History ? Screen::History : listKind == ListKind::Templates ? Screen::Templates : Screen::AdminList;
+    if (!full && screen == target && sig == lastSig) return;
+    if (screen != target || pages != listPages) full = true;
+    enter(target);
+    lastSig = sig;
+    listPages = pages;
+
+    if (full) {
+        lcd->fillScreen(BG);
+        drawTop();
+    } else {
+        lcd->fillRect(0, topH(), W, bottom + gap - topH(), BG);
+    }
+    drawHeader(title, right);
+    if (rows.empty()) text(fit(empty, fSmall(), W - 16), W / 2, top + (bottom - top) / 3, fSmall(), MUTED);
+    for (int i = listPage * per, k = 0; i < (int)rows.size() && k < per; i++, k++) {
+        const Row& r = rows[i];
+        int y = top + k * rowH;
+        int l1 = r.detail.length() ? y + (big ? 18 : 13) : y + rowH / 2, l2 = y + (big ? 41 : 30);
+        lcd->setFont(fTiny());
+        int rw = r.right.length() ? lcd->textWidth(r.right.c_str()) + 10 : 0;
+        text(fit(r.title, fLabel(), W - 22 - rw), 10, l1, fLabel(), TEXT, lgfx::textdatum_t::middle_left);
+        if (rw) text(r.right, W - 10, l1, fTiny(), r.rightColor, lgfx::textdatum_t::middle_right);
+        if (r.detail.length()) text(fit(r.detail, fTiny(), W - (r.tap ? 34 : 20)), 10, l2, fTiny(), r.detailColor, lgfx::textdatum_t::middle_left);
+        if (r.tap) text(">", W - 12, r.detail.length() ? l2 : l1, fLabel(), MUTED, lgfx::textdatum_t::middle_right);
+        lcd->drawFastHLine(8, y + rowH - 1, W - 16, PANEL2);
+        if (r.tap) add(0, y, W, rowH - 1, B_ROW + i, r.title, BG, BG, fTiny(), "", true);
+    }
+    if (pages > 1) {
+        int y = H - bh - gap, bw = (W - 4 * gap) / 4;
+        add(gap, y, W - 4 * gap - 2 * bw, bh, B_BACK, "Back", PANEL2, TEXT, fLabel());
+        add(W - 2 * gap - 2 * bw, y, bw, bh, B_PREV, "<", PANEL, listPage > 0 ? TEXT : LINE, fMid());
+        add(W - gap - bw, y, bw, bh, B_NEXT, ">", PANEL, listPage < pages - 1 ? TEXT : LINE, fMid());
+        text(String(listPage + 1) + "/" + String(pages), W / 2, bottom + gap / 2 - (big ? 6 : 4), &fonts::Font0, MUTED);
+    } else if (listKind == ListKind::History || listKind == ListKind::Templates) {
+        bottomBar(B_BACK, "Back", -1, "");
+    } else {
+        bottomBar(B_BACK, "Back", B_REFRESH, "Refresh");
+    }
+    for (const Button& b : buttons) {
+        if (full && !b.hidden) drawButton(b);
+    }
+}
+
+void openList(ListKind kind) {
+    listKind = kind;
+    listPage = 0;
+    if (kind != ListKind::History && kind != ListKind::Templates) status_refresh_now();
+    showList(true);
+}
+
+// One support chat: the latest messages, newest at the bottom.
+void showChat() {
+    enter(Screen::Chat);
     lcd->fillScreen(BG);
     drawTop();
     AdminStatus a = status_get();
-    int y = topH() + (big ? 22 : 16);
-    text("Live panel status", W / 2, y, fLabel(), CYAN);
-    y += big ? 22 : 16;
-    if (!a.ok) {
-        text(fit(a.error.length() ? a.error : String("Loading..."), fSmall(), W - 16), W / 2, y + 30, fSmall(), a.error.length() ? AMBER : MUTED);
-    } else {
-        text("updated " + a.updated, W / 2, y, fTiny(), MUTED);
-        y += big ? 14 : 10;
-        int gap = big ? 8 : 6, tw = (W - 3 * gap) / 2, th = big ? 64 : 50;
-        auto tile = [&](int x, int ty, const String& value, const String& label, uint32_t color) {
-            lcd->fillRoundRect(x, ty, tw, th, 10, PANEL);
-            text(value, x + tw / 2, ty + th / 2 - (big ? 8 : 6), fMid(), color);
-            text(label, x + tw / 2, ty + th - (big ? 12 : 9), fTiny(), MUTED);
-        };
-        tile(gap, y, String(a.online), "in the panel now", GREEN_HI);
-        tile(2 * gap + tw, y, String(a.live), "calls live", CYAN);
-        y += th + gap;
-        tile(gap, y, String(a.callsToday), "calls today", TEXT);
-        tile(2 * gap + tw, y, String(a.support), "support waiting", a.support ? AMBER : TEXT);
-        y += th + gap;
-        text(fit(String(a.today) + " today / " + String(a.admins) + (a.admins == 1 ? " admin" : " admins") + " online", fTiny(), W - 12),
-             W / 2, y + 6, fTiny(), MUTED);
-        y += big ? 24 : 18;
-        int lineH = big ? 26 : 20;
-        for (int i = 0; i < a.visitorCount && y + lineH < H - (big ? 70 : 56); i++, y += lineH) {
-            const AdminStatus::Visitor& v = a.visitors[i];
-            lcd->fillCircle(14, y + lineH / 2, 3, GREEN_HI);
-            text(fit(v.user, fTiny(), W / 2 - 20), 24, y + lineH / 2, fTiny(), TEXT, lgfx::textdatum_t::middle_left);
-            text(fit(v.device + "  " + String(v.minutes) + "m", fTiny(), W / 2 - 10), W - 10, y + lineH / 2, fTiny(), MUTED,
-                 lgfx::textdatum_t::middle_right);
-        }
-        if (a.visitorCount == 0) text("No customer has the panel open", W / 2, y + 10, fTiny(), MUTED);
+    drawHeader(conv.name.length() ? conv.name : chatThread, conv.phone);
+    int gap = gapS(), bh = barH();
+    int top = topH() + (big ? 38 : 28), bottom = H - bh - 2 * gap;
+    bool canCall = conv.phone.length() > 0, canReply = a.canReply && conv.ok;
+    int n = 1 + (canCall ? 1 : 0) + (canReply ? 1 : 0);
+    int bw = (W - (n + 1) * gap) / n, x = gap, y = H - bh - gap;
+    add(x, y, bw, bh, B_BACK, "Back", PANEL2, TEXT, fLabel());
+    x += bw + gap;
+    if (canCall) {
+        add(x, y, bw, bh, B_CALLBACK, "Call", GREEN, TEXT, fLabel());
+        x += bw + gap;
     }
-    int gap = big ? 8 : 6, bh = big ? 56 : 44, bw = (W - 3 * gap) / 2;
-    add(gap, H - bh - gap, bw, bh, B_BACK, "Back", PANEL2, TEXT, fLabel());
-    add(2 * gap + bw, H - bh - gap, bw, bh, B_REFRESH, "Refresh", PANEL, CYAN, fLabel());
+    if (canReply) add(x, y, bw, bh, B_REPLY, "Reply", PANEL, CYAN, fLabel());
     for (const Button& b : buttons) drawButton(b);
-    lastAdmin = a.version;
+
+    if (!conv.ok) {
+        text(fit(conv.error.length() ? conv.error : String("Loading..."), fSmall(), W - 16), W / 2, (top + bottom) / 2, fSmall(), AMBER);
+        return;
+    }
+    if (conv.count == 0) {
+        text("No messages", W / 2, (top + bottom) / 2, fSmall(), MUTED);
+        return;
+    }
+    const lgfx::IFont* f = big ? &fonts::FreeSans9pt7b : fTiny();
+    const lgfx::IFont* meta = big ? fTiny() : &fonts::Font0;
+    int lh = big ? 21 : 16, mh = big ? 18 : 12, maxW = W - (big ? 60 : 44);
+    int yb = bottom;
+    for (int i = conv.count - 1; i >= 0; i--) {
+        const Conversation::Message& m = conv.messages[i];
+        String who = (m.in ? (conv.name.length() ? conv.name : String("Customer")) : (m.author.length() ? m.author : String("Support"))) + "  " + m.time;
+        std::vector<String> lines = wrap(m.text, f, maxW - 14, big ? 6 : 5);
+        lcd->setFont(meta);
+        int bw2 = lcd->textWidth(who.c_str());
+        lcd->setFont(f);
+        for (const String& l : lines) bw2 = max(bw2, (int)lcd->textWidth(l.c_str()));
+        bw2 = min(maxW, bw2 + 14);
+        int hh = mh + (int)lines.size() * lh + 8;
+        if (yb - hh < top) break;
+        yb -= hh;
+        int bx = m.in ? 6 : W - 6 - bw2;
+        lcd->fillRoundRect(bx, yb, bw2, hh - 4, 8, m.in ? PANEL : BUBBLE_OUT);
+        text(fit(who, meta, bw2 - 12), bx + 7, yb + 4, meta, m.in ? MUTED : CYAN, lgfx::textdatum_t::top_left);
+        for (size_t k = 0; k < lines.size(); k++) text(lines[k], bx + 7, yb + mh + 2 + (int)k * lh, f, TEXT, lgfx::textdatum_t::top_left);
+    }
+}
+
+void loading(const String& what) {
+    int gap = gapS(), bh = barH();
+    int top = topH() + (big ? 38 : 28), bottom = H - bh - 2 * gap;
+    lcd->fillRect(0, top, W, bottom - top, BG);
+    text(what, W / 2, (top + bottom) / 2, fSmall(), MUTED);
+}
+
+void openChat(const String& thread, const String& name) {
+    chatThread = thread;
+    conv = Conversation();
+    conv.name = name;
+    enter(Screen::Chat);
+    lcd->fillScreen(BG);
+    drawTop();
+    drawHeader(name, "");
+    loading("Loading...");
+    status_conversation(thread, conv);  // waits for the website (a second or two)
+    if (conv.name.isEmpty()) conv.name = name;
+    showChat();
+}
+
+void showConfirm() {
+    enter(Screen::Confirm);
+    lcd->fillScreen(BG);
+    drawTop();
+    drawHeader("Reply to " + (conv.name.length() ? conv.name : chatThread), "");
+    int y = topH() + (big ? 70 : 52);
+    text("Send this saved message?", W / 2, y, fSmall(), MUTED);
+    y += big ? 40 : 30;
+    for (const String& l : wrap("\"" + pickedTitle + "\"", fMid(), W - 24, 3)) {
+        text(l, W / 2, y, fMid(), TEXT);
+        y += big ? 36 : 26;
+    }
+    y += big ? 10 : 6;
+    text(fit("It goes to their panel and Telegram", fTiny(), W - 16), W / 2, y, fTiny(), MUTED);
+    if (confirmError.length()) {
+        y += big ? 30 : 22;
+        for (const String& l : wrap(confirmError, fTiny(), W - 20, 3)) {
+            text(l, W / 2, y, fTiny(), AMBER);
+            y += big ? 20 : 16;
+        }
+    }
+    bottomBar(B_BACK, "Cancel", B_SEND, "Send", GREEN, TEXT);
+    for (const Button& b : buttons) drawButton(b);
+}
+
+void sendReply() {
+    for (const Button& b : buttons) {
+        if (b.id == B_SEND) {
+            Button s = b;
+            s.label = "Sending...";
+            s.font = fTiny();
+            drawButton(s);
+        }
+    }
+    String error;
+    if (status_reply(chatThread, pickedId, error)) {
+        confirmError = "";
+        notice = "Sent: " + pickedTitle;
+        noticeColor = GREEN_HI;
+        noticeUntil = millis() + 6000;
+        noticeSupport = false;
+        String name = conv.name;
+        status_conversation(chatThread, conv);
+        if (conv.name.isEmpty()) conv.name = name;
+        showChat();
+        drawHeader("Sent:  " + pickedTitle, "");  // for a few seconds
+        chatToastUntil = millis() + 3000;
+    } else {
+        confirmError = error.length() ? error : String("Not sent");
+        showConfirm();
+    }
+}
+
+// ---------------------------------------------------------------- call history
+
+void pushHistory(char type, const String& num, const String& name) {
+    if (num.isEmpty()) return;
+    CallRecord r;
+    r.type = type;
+    r.number = num;
+    r.name = name;
+    time_t now = time(nullptr);
+    r.when = now > 1700000000 ? (uint32_t)now : 0;
+    history.insert(history.begin(), r);
+    if (history.size() > 20) history.resize(20);
+    settings_save_history(history);
+}
+
+bool dialNumber(const String& num) {
+    if (!wifiUp) {
+        endedMsg = "No Wi-Fi";
+        endedUntil = millis() + 3000;
+        return false;
+    }
+    if (!phone->dial(num.c_str())) {
+        endedMsg = "Cannot call right now";
+        endedUntil = millis() + 3000;
+        return false;
+    }
+    pushHistory('o', num, "");
+    return true;
+}
+
+// ---------------------------------------------------------------- alerts
+
+void alert(const String& msg, uint32_t color, bool support) {
+    notice = msg;
+    noticeColor = color;
+    noticeUntil = millis() + 15000;
+    noticeSupport = support;
+    if (phone->status().call == CallState::Idle) {
+        audio_chime();
+        lcd->setBrightness(200);
+        dimmed = false;
+        lastTouch = millis();
+    }
+    if (screen == Screen::Dialer) drawStrip();
+}
+
+// New support messages, payments and sign-ups chime and show on the dial pad.
+void checkAlerts(const AdminStatus& a) {
+    if (!a.ok) return;
+    if (alertsPrimed) {
+        if (a.supportLast.length() && a.supportLast != seenSupportLast) alert("New support message", AMBER, true);
+        else if (a.lastPaid > seenLastPaid) alert("Top-up: " + a.lastPaidText, GREEN_HI, false);
+        else if (seenPending >= 0 && a.pending > seenPending) alert("New sign-up waiting", VIOLET, false);
+    }
+    bool newSupport = alertsPrimed && a.supportLast.length() && a.supportLast != seenSupportLast;
+    seenSupportLast = a.supportLast;
+    seenLastPaid = a.lastPaid;
+    seenPending = a.pending;
+    alertsPrimed = true;
+    if (newSupport && screen == Screen::Chat) {
+        status_conversation(chatThread, conv);
+        showChat();
+    }
 }
 
 void showForCall(const PhoneStatus& st) {
@@ -445,18 +933,45 @@ void press(int id) {
         }
         return;
     }
+    if (id >= B_ROW && id < B_ROW + 100) {
+        size_t i = (size_t)(id - B_ROW);
+        if (i >= rowKeys.size()) return;
+        if (screen == Screen::AdminList && listKind == ListKind::Support) {
+            openChat(rowKeys[i], rowNames[i]);
+        } else if (screen == Screen::History) {
+            number = rowKeys[i];  // ready to call back: press Call
+            endedMsg = "";
+            showDialer();
+        } else if (screen == Screen::Templates) {
+            pickedId = rowKeys[i];
+            pickedTitle = rowNames[i];
+            confirmError = "";
+            showConfirm();
+        }
+        return;
+    }
     switch (id) {
         case B_CALL:
-            if (number.isEmpty()) return;
-            if (!wifiUp) { endedMsg = "No Wi-Fi"; endedUntil = millis() + 3000; drawNumber(); return; }
-            if (!phone->dial(number.c_str())) { endedMsg = "Cannot call right now"; endedUntil = millis() + 3000; drawNumber(); }
+            if (number.isEmpty()) {
+                // An empty number and Call: the last number dialled, ready to call again.
+                for (const CallRecord& r : history) {
+                    if (r.type == 'o') {
+                        number = r.number;
+                        break;
+                    }
+                }
+                drawNumber();
+                return;
+            }
+            if (!dialNumber(number)) drawNumber();
             break;
         case B_DEL:
             if (number.length()) number.remove(number.length() - 1);
             drawNumber();
             break;
         case B_MENU: showMenu(); break;
-        case B_END: case B_DECLINE: phone->hangup(); break;
+        case B_END: phone->hangup(); break;
+        case B_DECLINE: declinedByUser = true; phone->hangup(); break;
         case B_ANSWER: phone->answer(); break;
         case B_MUTE: audio_set_mute(!audio_muted()); showInCall(); break;
         case B_PAD: dtmfTyped = ""; showCallKeypad(); break;
@@ -468,9 +983,41 @@ void press(int id) {
         case B_ECHO: cfg->echoReduction = !cfg->echoReduction; audio_set_echo_reduction(cfg->echoReduction); settings_save_audio(*cfg); showMenu(); break;
         case B_CAL: ui_calibrate(*cfg); showMenu(); break;
         case B_SETUP: setupWanted = true; break;
-        case B_ADMIN: status_refresh_now(); showAdmin(); break;
-        case B_REFRESH: status_refresh_now(); break;
-        case B_BACK: st.call == CallState::Idle ? showDialer() : showForCall(st); break;
+        case B_ADMIN:
+            status_refresh_now();
+            if (screen == Screen::Dialer && notice.length() && noticeSupport && millis() < noticeUntil) openList(ListKind::Support);
+            else showAdminHome(true);
+            break;
+        case B_T_VISITORS: openList(ListKind::Visitors); break;
+        case B_T_LIVE: openList(ListKind::Live); break;
+        case B_T_SUPPORT: openList(ListKind::Support); break;
+        case B_T_RECENT: openList(ListKind::Recent); break;
+        case B_HISTORY: missedNew = 0; openList(ListKind::History); break;
+        case B_PREV: if (listPage > 0) { listPage--; showList(true); } break;
+        case B_NEXT: if (listPage < listPages - 1) { listPage++; showList(true); } break;
+        case B_REFRESH:
+            status_refresh_now();
+            if (screen == Screen::Chat) openChat(chatThread, conv.name);
+            break;
+        case B_CALLBACK: {
+            String n;
+            for (size_t i = 0; i < conv.phone.length(); i++) {
+                char c = conv.phone[i];
+                if ((c >= '0' && c <= '9') || (c == '+' && n.isEmpty())) n += c;
+            }
+            if (n.length() && !dialNumber(n)) showChat();
+            break;
+        }
+        case B_REPLY: openList(ListKind::Templates); break;
+        case B_SEND: sendReply(); break;
+        case B_BACK:
+            if (st.call != CallState::Idle) showForCall(st);
+            else if (screen == Screen::AdminList) showAdminHome(true);
+            else if (screen == Screen::Chat) openList(ListKind::Support);
+            else if (screen == Screen::Templates) showChat();
+            else if (screen == Screen::Confirm) openList(ListKind::Templates);
+            else showDialer();
+            break;
     }
 }
 
@@ -499,7 +1046,7 @@ void handleTouch() {
             pressedAt = now;
             longDone = false;
             if (b) {
-                drawButton(*b, true);
+                if (!b->hidden) drawButton(*b, true);
                 // most buttons act at once; "0" and "Del" wait to see whether they are held
                 if (b->id != B_KEY + '0' && b->id != B_DEL) press(b->id);
             }
@@ -531,7 +1078,7 @@ void handleTouch() {
         }
         if (!longDone && id == B_DEL) press(B_DEL);
         for (const Button& b : buttons) {
-            if (b.id == id && b.id != B_ADMIN) drawButton(b);
+            if (b.id == id && !b.hidden) drawButton(b);
         }
     }
 }
@@ -558,6 +1105,12 @@ void ui_begin(LGFX* display, SipPhone* p, PhoneSettings* settings) {
     lastCall = CallState::Idle;
     lastEndedCount = p->status().endedCount;
     lastTouch = millis();
+    settings_load_history(history);
+    missedNew = 0;
+    notice = "";
+    noticeUntil = 0;
+    noticeSupport = false;
+    alertsPrimed = false;  // the first numbers after start never chime
     showDialer();
 }
 
@@ -642,6 +1195,21 @@ void ui_loop() {
             dimmed = false;
             lastTouch = now;
             audio_tone(st.call == CallState::Incoming ? ToneMode::Ring : st.call == CallState::Ringing ? ToneMode::Ringback : ToneMode::None);
+            // Call history: an incoming call is "missed" unless it is answered.
+            if (st.call == CallState::Incoming) {
+                incomingPending = true;
+                declinedByUser = false;
+                incomingRec.type = 'm';
+                incomingRec.number = st.number.c_str();
+                incomingRec.name = st.name.c_str();
+            } else if (st.call == CallState::Active && incomingPending) {
+                incomingRec.type = 'i';
+            }
+            if (st.call == CallState::Idle && incomingPending) {
+                incomingPending = false;
+                pushHistory(incomingRec.type, incomingRec.number, incomingRec.name);
+                if (incomingRec.type == 'm' && !declinedByUser) missedNew++;
+            }
             if (st.call == CallState::Idle) {
                 audio_set_mute(false);
                 lastEndedCount = st.endedCount;
@@ -673,11 +1241,21 @@ void ui_loop() {
     }
     if ((screen == Screen::InCall) && st.call == CallState::Active && st.answeredAt && (now - st.answeredAt) / 1000 != lastSecond) drawTimer(st);
     if (screen == Screen::Menu && abs(audio_mic_level() - lastMicLevel) > 3) drawMicMeter();
-    AdminStatus a = status_get();
-    if (a.version != lastAdmin) {
+    uint32_t adminVersion = status_version();
+    if (adminVersion != lastAdmin) {
+        lastAdmin = adminVersion;
+        checkAlerts(status_get());
         if (screen == Screen::Dialer) drawStrip();
-        else if (screen == Screen::Admin) showAdmin();
-        else lastAdmin = a.version;
+        else if (screen == Screen::AdminHome) showAdminHome(false);
+        else if (screen == Screen::AdminList) showList(false);
+    }
+    if (notice.length() && now > noticeUntil) {
+        notice = "";
+        if (screen == Screen::Dialer) drawStrip();
+    }
+    if (chatToastUntil && now > chatToastUntil) {
+        chatToastUntil = 0;
+        if (screen == Screen::Chat) drawHeader(conv.name.length() ? conv.name : chatThread, conv.phone);
     }
     int bars = !wifiUp ? 0 : wifiRssi > -55 ? 4 : wifiRssi > -65 ? 3 : wifiRssi > -75 ? 2 : 1;
     if (wifiDrawn && bars != wifiBarsDrawn) drawTop();
@@ -688,3 +1266,16 @@ void ui_loop() {
         dimmed = true;
     }
 }
+
+#ifdef UC_HOST_PREVIEW
+bool ui_preview_find(const char* label, int* x, int* y) {
+    for (const Button& b : buttons) {
+        if (b.label == label || b.label.startsWith(label) || (b.sub.length() && strstr(b.sub.c_str(), label))) {
+            *x = b.x + b.w / 2;
+            *y = b.y + b.h / 2;
+            return true;
+        }
+    }
+    return false;
+}
+#endif

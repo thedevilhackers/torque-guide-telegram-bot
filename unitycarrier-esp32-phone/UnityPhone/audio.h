@@ -14,4 +14,5 @@ void audio_set_mute(bool on);
 bool audio_muted();
 void audio_tone(ToneMode mode);      // played when there is no call voice
 void audio_key(char key);            // a short keypad beep
+void audio_chime();                  // two-note chime for a new support message or payment
 int audio_mic_level();               // 0..100, for the level meter

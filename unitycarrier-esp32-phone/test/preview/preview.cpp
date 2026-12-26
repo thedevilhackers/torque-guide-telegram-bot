@@ -13,6 +13,8 @@
 #include <thread>
 
 extern AdminStatus g_admin;
+extern Conversation g_conv;
+extern int g_replies, g_chimes;
 void preview_set_mic_level(int v);
 
 static std::string g_out = ".";
@@ -91,6 +93,17 @@ struct Preview {
         tap(menu ? W / 2 : gap + 10, H - bh / 2 - gap);
     }
     void strip() { tap(W / 2, topH() + (big ? 14 : 11)); }
+    // Taps the button with this label (or tile caption); false if the screen has none.
+    bool press(const char* label) {
+        int x, y;
+        if (!ui_preview_find(label, &x, &y)) {
+            printf("  no button \"%s\" on this screen\n", label);
+            return false;
+        }
+        tap(x, y);
+        step(120);
+        return true;
+    }
 };
 
 static void sampleAdmin() {
@@ -113,7 +126,74 @@ static void sampleAdmin() {
         g_admin.visitors[i].device = users[i][1];
         g_admin.visitors[i].minutes = mins[i];
     }
+    g_admin.revenueToday = "$412.80";
+    g_admin.profitToday = "$96.15";
+    g_admin.topupsToday = 6;
+    g_admin.topupsAmount = "$1,250.00";
+    g_admin.pending = 2;
+    g_admin.low = 5;
+    g_admin.lastPaid = (uint32_t)time(nullptr) - 720;
+    g_admin.lastPaidText = "acme-callcenter $500.00";
+    g_admin.supportLast = "019a3f00c1";
+    g_admin.canReply = true;
+    struct { const char *thread, *name, *text; int minutes, unread; } chats[] = {
+        {"7100204", "7100204", "My calls to the UK fail since this morning, can you check the route?", 4, 2},
+        {"tg:5550123", "Maria (Telegram)", "How do I top up with USDT?", 26, 1}};
+    g_admin.chatCount = 2;
+    for (int i = 0; i < 2; i++) {
+        g_admin.chats[i].thread = chats[i].thread;
+        g_admin.chats[i].name = chats[i].name;
+        g_admin.chats[i].text = chats[i].text;
+        g_admin.chats[i].minutes = chats[i].minutes;
+        g_admin.chats[i].unread = chats[i].unread;
+    }
+    struct { const char *sip, *number, *status; int secs; } live[] = {
+        {"acme-01", "447700900123", "Up", 312}, {"acme-02", "4915112345678", "Up", 95}, {"7100219", "18005550199", "Ringing", 8},
+        {"dialer01", "33612345678", "Up", 1460}};
+    g_admin.liveCount = 4;
+    for (int i = 0; i < 4; i++) {
+        g_admin.liveCalls[i].sip = live[i].sip;
+        g_admin.liveCalls[i].number = live[i].number;
+        g_admin.liveCalls[i].status = live[i].status;
+        g_admin.liveCalls[i].seconds = live[i].secs;
+    }
+    struct { const char *time, *user, *number, *cost, *country; int secs; } recent[] = {
+        {"18:41", "acme-callcenter", "447700900456", "$0.04", "United Kingdom", 187}, {"18:40", "7100204", "12125550147", "$0.01", "United States", 64},
+        {"18:38", "dialer01", "33612345111", "$0.12", "France", 402}, {"18:37", "carol", "4915112340000", "$0.02", "Germany", 51},
+        {"18:35", "acme-callcenter", "447700900789", "$0.07", "United Kingdom", 333}, {"18:33", "7100219", "5215512345678", "$0.05", "Mexico", 120},
+        {"18:30", "dialer01", "61291234567", "$0.09", "Australia", 260}};
+    g_admin.recentCount = 7;
+    for (int i = 0; i < 7; i++) {
+        g_admin.recent[i].time = recent[i].time;
+        g_admin.recent[i].user = recent[i].user;
+        g_admin.recent[i].number = recent[i].number;
+        g_admin.recent[i].cost = recent[i].cost;
+        g_admin.recent[i].country = recent[i].country;
+        g_admin.recent[i].seconds = recent[i].secs;
+    }
+    const char* tpl[][2] = {{"1", "Welcome"}, {"2", "Payment received"}, {"3", "Looking into it"}, {"4", "Issue fixed"}};
+    g_admin.templateCount = 4;
+    for (int i = 0; i < 4; i++) {
+        g_admin.templates[i].id = tpl[i][0];
+        g_admin.templates[i].title = tpl[i][1];
+    }
     g_admin.version++;
+
+    g_conv = Conversation();
+    g_conv.ok = true;
+    g_conv.name = "7100204";
+    g_conv.phone = "+447700900321";
+    struct { bool in; const char *time, *author, *text; } msgs[] = {
+        {true, "18:31", "7100204", "Hi, my calls to the UK fail since this morning."},
+        {false, "18:33", "Sam", "Hello! Which numbers do you dial?"},
+        {true, "18:38", "7100204", "My calls to the UK fail since this morning, can you check the route?"}};
+    g_conv.count = 3;
+    for (int i = 0; i < 3; i++) {
+        g_conv.messages[i].in = msgs[i].in;
+        g_conv.messages[i].time = msgs[i].time;
+        g_conv.messages[i].author = msgs[i].author;
+        g_conv.messages[i].text = msgs[i].text;
+    }
 }
 
 static int run(int W, int H, const char* tag, uint16_t sipPort, uint16_t rtp) {
@@ -208,7 +288,45 @@ static int run(int W, int H, const char* tag, uint16_t sipPort, uint16_t rtp) {
     p.strip();
     p.step(200);
     save(lcd, t + "-10-admin");
-    p.backButton(false);
+    bool admin = p.press("support");
+    save(lcd, t + "-11-support");
+    admin = admin && p.press("7100204");
+    save(lcd, t + "-12-chat");
+    admin = admin && p.press("Reply");
+    save(lcd, t + "-13-templates");
+    admin = admin && p.press("Looking into it");
+    save(lcd, t + "-14-confirm");
+    admin = admin && p.press("Send");
+    save(lcd, t + "-15-sent");
+    admin = admin && g_replies > 0;
+    admin = admin && p.press("Back") && p.press("Back");  // chat > support list > admin
+    admin = admin && p.press("calls live");
+    save(lcd, t + "-16-live");
+    admin = admin && p.press("Back") && p.press("calls today");
+    save(lcd, t + "-17-recent");
+    admin = admin && p.press(">");
+    save(lcd, t + "-17b-recent-page2");
+    admin = admin && p.press("Back") && p.press("in the panel");
+    save(lcd, t + "-18-visitors");
+    admin = admin && p.press("Back") && p.press("Back");  // admin > dial pad
+    p.menuButton();
+    p.step(150);
+    bool hist = p.press("History");
+    save(lcd, t + "-19-history");
+    hist = hist && p.press("14155550123");  // call back: the number goes on the dial pad
+    p.step(100);
+    save(lcd, t + "-20-redial");
+    p.tap(W - 20, H - 30, 900);  // hold Del: clear the number
+    // A new support message comes in: chime and a note on the strip.
+    int chimes = g_chimes;
+    g_admin.supportLast = "019a3f00d7";
+    g_admin.support = 3;
+    g_admin.version++;
+    p.step(300);
+    save(lcd, t + "-21-alert");
+    bool alerted = g_chimes == chimes + 1;
+    printf("%s admin screens: %s, history: %s, alert: %s\n", tag, admin ? "yes" : "NO", hist ? "yes" : "NO", alerted ? "yes" : "NO");
+    ok = ok && admin && hist && alerted;
 
     runNet = false;
     net.join();
