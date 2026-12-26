@@ -3,7 +3,8 @@
 //   1. Checks each screen wire: stuck at GND or 3V3, or touching another wire.
 //   2. Blinks the backlight (GPIO 21) three times.
 //   3. Asks the screen chip for its ID (needs SDO/MISO), then fills the screen red, green, blue, white.
-// Open Serial Monitor at 115200: the report repeats every 5 seconds.
+// Open Serial Monitor at 115200 on either USB-C port: the report repeats every 5 seconds.
+// The board's own RGB light (GPIO 48 or 38) cycles red, green, blue while the test runs.
 #include <SPI.h>
 
 const int P_SCLK = 12, P_MOSI = 11, P_MISO = 13, P_CS = 10, P_DC = 9, P_RST = 7, P_BL = 21, P_TCS = 15, P_TIRQ = 16;
@@ -16,7 +17,10 @@ const int NPINS = sizeof(PINS) / sizeof(PINS[0]);
 SPIClass spi(FSPI);
 String report;
 
-void line(const String& s) { report += s + "\n"; Serial.println(s); }
+// Both USB-C ports: "USB" (the chip's own USB) and "COM" (the USB-serial chip on UART0).
+void out(const String& s) { Serial.print(s); Serial0.print(s); }
+void line(const String& s) { report += s + "\n"; out(s + "\n"); }
+void rgb(uint8_t r, uint8_t g, uint8_t b) { rgbLedWrite(48, r, g, b); rgbLedWrite(38, r, g, b); }
 
 void checkWires() {
     line("--- 1. Wires (each screen wire on its ESP32 pin) ---");
@@ -82,6 +86,8 @@ void fill(uint16_t color) {
 
 void setup() {
     Serial.begin(115200);
+    Serial0.begin(115200);
+    rgb(40, 40, 40);
     delay(1500);
     line("");
     line("=== Unity Desk Phone: screen test ===");
@@ -122,10 +128,12 @@ void loop() {
     static const uint16_t colours[] = {0xF800, 0x07E0, 0x001F, 0xFFFF};
     static int k = 0;
     static uint32_t lastReport = 0;
+    static const uint8_t leds[4][3] = {{40, 0, 0}, {0, 40, 0}, {0, 0, 40}, {30, 30, 30}};
+    rgb(leds[k][0], leds[k][1], leds[k][2]);
     fill(colours[k]);
     k = (k + 1) % 4;
     if (millis() - lastReport > 5000) {
-        Serial.print("\n(report again)\n" + report);
+        out("\n(report again)\n" + report);
         lastReport = millis();
     }
     delay(700);
