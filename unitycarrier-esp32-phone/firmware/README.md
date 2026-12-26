@@ -1,0 +1,12 @@
+# Ready-made firmware (ESP32-S3 N16R8)
+
+Built from this folder's code with the default `config.h` (2.4" ILI9341 + XPT2046 screen, analog mic and amplifier, pins as in the wiring diagram), for an ESP32-S3 with 16 MB flash and OPI PSRAM.
+
+| File | Use it for | Flash address |
+| --- | --- | --- |
+| `UnityPhone-N16R8-full.bin` | the first install over USB (bootloader, partition table and phone in one file) | `0x0` |
+| `UnityPhone-N16R8-update.bin` | later updates from the phone's setup page (**Firmware update**) | — |
+
+**Flash from Chrome or Edge, no Arduino IDE needed:** open https://espressif.github.io/esptool-js/, plug in the board, Baudrate 921600, **Connect**, pick the port, Flash Address `0x0`, choose `UnityPhone-N16R8-full.bin`, **Program**. When it says done, press **RESET** on the board.
+
+If you changed pins or parts in `config.h`, build your own with Arduino IDE instead (see the main README).
