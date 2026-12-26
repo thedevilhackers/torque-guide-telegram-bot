@@ -787,16 +787,17 @@ final class AdminPanel
     /**
      * Makes a new desk phone status link (the old one stops working). The link is shown only now.
      *
-     * @return array{on:bool, url:string, by:string, at:int, used:int}
+     * @param bool $reply the phone may answer support chats with saved messages
+     * @return array{on:bool, url:string, by:string, at:int, used:int, reply:bool}
      */
-    public function deviceCreate(): array
+    public function deviceCreate(bool $reply = false): array
     {
         $this->need('user', 'r', 'see customers');
         if (!$this->app->db()->rateLimit('panel_device:' . strtolower($this->admin), 10, 3600)) {
             throw new UserError('rate_limited', 'Too many links made. Please wait an hour.', 429);
         }
         $status = new DeviceStatus($this->app, $this->magnus);
-        $token = $status->create($this->admin);
+        $token = $status->create($this->admin, $reply);
 
         return ['on' => true, 'url' => $status->url($token)] + (array) $status->info();
     }

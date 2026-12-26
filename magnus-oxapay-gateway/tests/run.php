@@ -3539,7 +3539,7 @@ test('desk phone status: a secret read-only link with the live numbers, replaced
     }
     check(preg_match('/^updated=\d\d:\d\d$/m', $text) === 1, 'with the server time');
     check(strpos($text, '203.0.113.5') === false, 'no IP addresses on the phone');
-    same(\Gateway\DeviceStatus::text(['visitors' => [['user' => "evil|x\nok=0", 'device' => 'a=b', 'minutes' => 1]]]) === "ok=1\nonline=\nadmins=\ntoday=\nlive=\ncalls_today=\nminutes_today=\nsupport=\nupdated=\nc=evilxok0|ab|1\n", true,
+    same(\Gateway\DeviceStatus::text(['visitors' => [['user' => "evil|x\nok=0", 'device' => 'a=b', 'minutes' => 1]]]) === "ok=1\nonline=\nadmins=\ntoday=\nlive=\ncalls_today=\nminutes_today=\nsupport=\nupdated=\nc=evilx ok0|ab|1\n", true,
         'names cannot break the lines');
     check($admin->deviceStatus()['used'] > 0, 'the panel shows when the phone last read it');
 
@@ -3551,6 +3551,53 @@ test('desk phone status: a secret read-only link with the live numbers, replaced
     check(in_array('Admin made a desk phone status link', $actions, true) && in_array('Admin turned off the desk phone status link', $actions, true), 'in the activity list');
     $billing = panelFor($app, $pdo, 1, 'root', true, ['refill' => 'cr'])->admin();
     throwsUserError(function () use ($billing) { $billing->deviceCreate(); }, 'forbidden');
+});
+
+test('desk phone admin screens: money, live and recent calls, support chats and replies with saved messages', function () {
+    [$app, $fake, $pdo] = adminApp();
+    $fake->liveCalls = [['sip_account' => 'alice-office', 'ndiscado' => '447700900123', 'duration' => 75, 'status' => 'Up']];
+    $magnus = new \Gateway\MagnusDb($app, $pdo);
+    $admin = panelFor($app, $pdo, 1, 'root', true)->admin();
+    $readOnly = substr($admin->deviceCreate(false)['url'], -48);
+    $status = new \Gateway\DeviceStatus($app, $magnus);
+    $app->support()->fromCustomer('alice', "My calls to the UK fail\nsince this morning");
+    $order = $app->payments()->createOrder(['username' => 'alice', 'amount' => '25'], 'web');
+    $app->payments()->markPaid((string) $order['id'], 'test');
+    $text = \Gateway\DeviceStatus::text($status->snapshot());
+    foreach (["pending=1\n", "low=1\n", "topups_today=1\n", "reply=0\n", "l=alice-office|447700900123|75|Up\n"] as $line) {
+        check(strpos($text, $line) !== false, 'status line ' . trim($line));
+    }
+    check(preg_match('/^s=alice\|alice\|\d+\|1\|My calls to the UK fail since this morning$/m', $text) === 1, 'support chat waiting, on one line');
+    check(preg_match('/^r=\d\d:\d\d\|alice\|447700900124\|60\|\$0\.15\|United Kingdom$/m', $text) === 1, 'recent call with cost and country');
+    check(preg_match('/^last_paid=\d+$/m', $text) === 1 && preg_match('/^last_paid_text=alice \$25\.00$/m', $text) === 1, 'last payment for the chime');
+    check(preg_match('/^support_last=[0-9a-z]{6,}$/m', $text) === 1, 'newest support message id');
+    check(strpos($text, "\nt=") === false, 'no saved messages for a read-only link');
+
+    $conv = \Gateway\DeviceStatus::conversationText($status->conversation('alice'));
+    check(strpos($conv, "name=alice\nphone=+15550001\n") !== false, 'conversation with the phone number to call back');
+    check(preg_match('/^m=in\|\d\d:\d\d\|alice\|My calls to the UK fail since this morning$/m', $conv) === 1, 'message on one line');
+    throwsUserError(function () use ($status) { $status->conversation('nobody'); }, 'not_found');
+    throwsUserError(function () use ($status) { $status->conversation('../etc'); }, 'bad_request');
+    throwsUserError(function () use ($status) { $status->reply('alice', '1'); }, 'not_allowed');
+    check($status->check($readOnly), 'read-only link works');
+
+    // A link that may reply: saved messages for one customer are offered and can be sent.
+    $replyLink = substr($admin->deviceCreate(true)['url'], -48);
+    check($status->check($replyLink) && $admin->deviceStatus()['reply'] === true, 'reply link');
+    $text = \Gateway\DeviceStatus::text($status->snapshot());
+    check(strpos($text, "reply=1\n") !== false && preg_match_all('/^t=[^|]+\|.+$/m', $text) >= 1, 'saved messages listed for the phone');
+    $templates = array_values(array_filter((new \Gateway\Templates($app))->all(), function ($t) { return $t['audience'] === 'user'; }));
+    $all = array_values(array_filter((new \Gateway\Templates($app))->all(), function ($t) { return !in_array($t['audience'], ['user', ''], true); }));
+    $before = count(messagesTo($fake, '555'));
+    linkChat($app, $fake, 555, 'alice');
+    $status->reply('alice', $templates[0]['id']);
+    $thread = $app->support()->thread('alice');
+    $last = end($thread['messages']);
+    same(['support', $templates[0]['text']], [$last['from'], $last['text']], 'the saved message went to the panel');
+    check(strpos(json_encode(messagesTo($fake, '555')), 'Desk phone') !== false || count(messagesTo($fake, '555')) > $before, 'and to the customer\'s Telegram');
+    check(in_array('Desk phone answered a support chat with a saved message', array_column($admin->activity('desk phone', 0)['entries'], 'action'), true), 'in the activity list');
+    throwsUserError(function () use ($status, $all) { $status->reply('alice', $all[0]['id']); }, 'not_found');  // broadcast texts are not offered
+    throwsUserError(function () use ($status) { $status->reply('alice', 'missing'); }, 'not_found');
 });
 
 test('web: pages may only run this site\'s scripts and be framed by this site', function () {

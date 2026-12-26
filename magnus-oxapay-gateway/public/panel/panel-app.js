@@ -784,14 +784,15 @@
             $('dev-off').hidden = !d.on;
             $('dev-create').textContent = d.on ? 'Make a new link' : 'Make a link';
             $('dev-info').textContent = d.on
-                ? 'Made by ' + d.by + ', ' + ago(d.at) + (d.used ? ' · last read by the phone ' + ago(d.used) : ' · not used by a phone yet') + '.'
+                ? 'Made by ' + d.by + ', ' + ago(d.at) + (d.reply ? ' · may answer support with saved messages' : ' · read only')
+                    + (d.used ? ' · last read by the phone ' + ago(d.used) : ' · not used by a phone yet') + '.'
                 : 'No link: no desk phone can read the numbers.';
         };
         post('device_info').then(devPaint).catch(function (err) { say($('dev-msg'), err.message, 'err'); });
         $('dev-create').addEventListener('click', function () {
             if ($('dev-off').hidden === false && !confirmText('Make a new link? The phone using the old one stops showing the numbers until you give it the new link.')) return;
             busy($('dev-create'), true, 'Making…');
-            post('device_create').then(function (d) {
+            post('device_create', { reply: $('dev-reply').checked }).then(function (d) {
                 devPaint(d);
                 $('dev-url').value = d.url;
                 $('dev-new').hidden = false;
