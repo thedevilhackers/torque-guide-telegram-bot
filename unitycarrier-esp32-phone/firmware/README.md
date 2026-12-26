@@ -5,6 +5,7 @@ Built from this folder's code with the default `config.h` (2.4" ILI9341 + XPT204
 | File | Use it for | Flash address |
 | --- | --- | --- |
 | `UnityPhone-N16R8-full.bin` | the first install over USB (bootloader, partition table and phone in one file) | `0x0` |
+| `UnityPhone-N16R8-full-slow-screen.bin` | the same with the screen at 16 MHz instead of 40 MHz: try it if the screen flickers or stays blank with long jumper wires | `0x0` |
 | `UnityPhone-N16R8-update.bin` | later updates from the phone's setup page (**Firmware update**) | — |
 
 **Flash from Chrome or Edge, no Arduino IDE needed:** open https://espressif.github.io/esptool-js/, plug in the board, Baudrate 921600, **Connect**, pick the port, Flash Address `0x0`, choose `UnityPhone-N16R8-full.bin`, **Program**. When it says done, press **RESET** on the board.
