@@ -4,6 +4,8 @@ A real desk phone you build yourself: an ESP32-S3, a touch screen, a microphone 
 
 ![The phone's screens](docs/screens.png)
 
+**Build guide (PDF, 8 pages):** [`docs/UnityPhone-build-guide.pdf`](docs/UnityPhone-build-guide.pdf): the wiring diagram, every connection, installing the software, uploading, the BOOT and RESET buttons, first start, the admin screens and fixes for common problems. Print it and keep it next to the parts.
+
 ## What it does
 
 - **Calls:** dial pad (hold **0** for **+**, hold **Del** to clear), Call, End, incoming calls with **Answer** / **Decline** and the caller's name, call timer, **Mute**, **Keypad** for menus (sends the keys as RFC 4733 / RFC 2833 tones), **Vol −** / **Vol +**.
